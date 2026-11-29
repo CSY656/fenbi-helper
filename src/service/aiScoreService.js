@@ -40,11 +40,44 @@ function maskApiKey(apiKey) {
 }
 
 function isLocalEndpoint(baseURL) {
-    return typeof baseURL === 'string' && (baseURL.includes('localhost') || baseURL.includes('127.0.0.1'));
+    if (typeof baseURL !== 'string') return false;
+    try {
+        const parsed = new URL(baseURL.trim());
+        return parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1' || parsed.hostname === '::1';
+    } catch (e) {
+        return baseURL.includes('localhost') || baseURL.includes('127.0.0.1');
+    }
+}
+
+/**
+ * 校验大模型 API Base URL 协议与目标地址，阻断危险协议与云元数据地址 SSRF
+ */
+function validateBaseUrl(rawUrl) {
+    const trimmed = String(rawUrl || DEFAULT_CONFIG.baseURL).trim();
+    let parsed;
+    try {
+        parsed = new URL(trimmed);
+    } catch (e) {
+        throw new Error('API Base URL 格式不合法，需以 http:// 或 https:// 开头');
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new Error('API Base URL 仅支持 http 或 https 协议');
+    }
+    const host = (parsed.hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+    if (
+        host === '169.254.169.254' ||
+        host === 'metadata.google.internal' ||
+        host === '100.100.100.200' ||
+        host === '0.0.0.0' ||
+        host === '::'
+    ) {
+        throw new Error('禁止将 API Base URL 指向受限元数据或未指定网络地址');
+    }
+    return trimmed.replace(/\/+$/, '');
 }
 
 function buildChatCompletionsUrl(baseURL) {
-    let url = (baseURL || DEFAULT_CONFIG.baseURL).trim().replace(/\/+$/, '');
+    let url = validateBaseUrl(baseURL || DEFAULT_CONFIG.baseURL);
     if (url.includes('/chat/completions')) {
         return url;
     }
@@ -102,9 +135,13 @@ function saveAIConfig(config = {}) {
         }
     }
 
+    const nextBaseUrl = typeof config.baseURL === 'string' && config.baseURL.trim()
+        ? validateBaseUrl(config.baseURL.trim())
+        : current.baseURL;
+
     const updated = {
         provider: typeof config.provider === 'string' && config.provider.trim() ? config.provider.trim() : current.provider,
-        baseURL: typeof config.baseURL === 'string' && config.baseURL.trim() ? config.baseURL.trim() : current.baseURL,
+        baseURL: nextBaseUrl,
         apiKey: nextApiKey,
         model: typeof config.model === 'string' && config.model.trim() ? config.model.trim() : current.model,
         temperature: typeof config.temperature === 'number' && !Number.isNaN(config.temperature)
@@ -172,9 +209,9 @@ async function testConnection(customConfig = {}) {
         };
     }
 
-    const url = buildChatCompletionsUrl(config.baseURL);
     const startTime = Date.now();
     try {
+        const url = buildChatCompletionsUrl(config.baseURL);
         const res = await fetch(url, {
             method: 'POST',
             headers: {
@@ -542,6 +579,7 @@ module.exports = {
     testConnection,
     gradeEssay,
     maskApiKey,
+    validateBaseUrl,
     buildChatCompletionsUrl,
     extractAndParseJSON,
     validateEssayReport,

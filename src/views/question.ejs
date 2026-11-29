@@ -1,5 +1,7 @@
-<html lang="zh">
+<!DOCTYPE html>
+<html lang="zh-CN">
 <head>
+    <meta charset="utf-8">
     <style>
         .quz-item {
             margin-bottom: 20px;
@@ -263,7 +265,8 @@
     <link rel="stylesheet" href="/easymde.min.css">
     <title>题目列表</title>
 </head>
-<body style="background: #f5f7fa;">
+<body style="background: #f5f7fa; margin: 0;">
+<%- include('partials/navbar', { activePage: 'search', brandText: '粉笔刷题 - 单题精析' }) %>
 
 <div style="margin: 20px auto 0; width: 1024px;">
     <div id="<%= q.id %>-tag" style="width: 200px;display: inline-block; white-space: nowrap;overflow: initial;">
@@ -276,7 +279,8 @@
     <div>
         <% for (let i = 0; i < q.wordList.length; i++) { %>
             <span class="quz-tag-word" style="margin-left: 0; border-radius: 0;"
-                  onclick="fetchZjWord(`<%= q.wordList[i] %>`)"><%= q.wordList[i] %></span>
+                  data-word="<%= q.wordList[i] %>"
+                  onclick="fetchZjWord(this.dataset.word)"><%= q.wordList[i] %></span>
         <% } %>
     </div>
     <% } %>
@@ -390,6 +394,7 @@
         if (dis === 'none') {
             document.getElementById(`ans-${questionId}`).style.display = "block";
             document.getElementById(`show-ans-${questionId}`).innerHTML = "收起解析";
+            ensureMdNote(questionId);
         } else {
             document.getElementById(`ans-${questionId}`).style.display = "none";
             document.getElementById(`show-ans-${questionId}`).innerHTML = "查看解析";
@@ -570,20 +575,24 @@
     };
 
     var mdeMap = {};
-    function genMdNote(...questionIds) {
-        questionIds.forEach(questionId => {
-            let easyMDE = new EasyMDE(Object.assign({}, mdOptions, {element: document.getElementById(`mdNote-${questionId}`)}));
-            mdeMap[questionId] = easyMDE;
-            let content = document.getElementById(`note-${questionId}`).innerText;
-            if(content.length > 0) {
-                easyMDE.value(content);
-                easyMDE.togglePreview();
-            }
-        });
+    function ensureMdNote(questionId) {
+        if (mdeMap[questionId]) return mdeMap[questionId];
+        let el = document.getElementById(`mdNote-${questionId}`);
+        if (!el) return null;
+        let easyMDE = new EasyMDE(Object.assign({}, mdOptions, { autofocus: false, element: el }));
+        mdeMap[questionId] = easyMDE;
+        let noteEl = document.getElementById(`note-${questionId}`);
+        let content = noteEl ? noteEl.innerText : '';
+        if (content.length > 0) {
+            easyMDE.value(content);
+            easyMDE.togglePreview();
+        }
+        return easyMDE;
     }
 
     function saveNote(questionId) {
-        let noteContent = mdeMap[questionId].value();
+        let inst = ensureMdNote(questionId);
+        let noteContent = inst ? inst.value() : '';
         fetch(`/api/saveNote/${questionId}`, {
             method: 'POST',
             headers: {
@@ -600,8 +609,6 @@
             }
         })
     }
-
-    genMdNote(<%= q.id %>)
 
     function fetchZjWord(word) {
         fetch(`/api/zj`, {

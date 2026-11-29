@@ -1,5 +1,7 @@
-<html lang="zh">
+<!DOCTYPE html>
+<html lang="zh-CN">
 <head>
+    <meta charset="utf-8">
     <style>
         .quz-item {
             margin-bottom: 20px;
@@ -355,12 +357,15 @@
         .toc {
             position: fixed;
             visibility: hidden;
-            top: 32px;
+            top: 68px;
             margin: 0;
             min-width: 160px;
             list-style: none;
             box-shadow: 0 0 0 1px #0000002b;
             padding: 5px;
+            background: rgba(255,255,255,0.94);
+            max-height: calc(100vh - 84px);
+            overflow-y: auto;
         }
 
         .toc:before {
@@ -458,7 +463,8 @@
     <link rel="stylesheet" href="/custom-input.css">
     <title>题目列表</title>
 </head>
-<body style="background: #f5f7fa;">
+<body style="background: #f5f7fa; margin: 0;">
+<%- include('partials/navbar', { activePage: 'dashboard', brandText: '粉笔刷题 - 练习详情诊断' }) %>
 
 <div style="margin: 20px auto 0; width: 900px;">
 
@@ -576,7 +582,8 @@
             <div>
                 <% for (let i = 0; i < q.wordList.length; i++) { %>
                     <span class="quz-tag-word" style="margin-left: 0; border-radius: 0;"
-                          onclick="fetchZjWord(`<%= q.wordList[i] %>`)"><%= q.wordList[i] %></span>
+                          data-word="<%= q.wordList[i] %>"
+                          onclick="fetchZjWord(this.dataset.word)"><%= q.wordList[i] %></span>
                 <% } %>
             </div>
         <% } %>
@@ -708,6 +715,7 @@
         if (dis === 'none') {
             document.getElementById(`ans-${questionId}`).style.display = "block";
             document.getElementById(`show-ans-${questionId}`).innerHTML = "收起解析";
+            ensureMdNote(questionId);
         } else {
             document.getElementById(`ans-${questionId}`).style.display = "none";
             document.getElementById(`show-ans-${questionId}`).innerHTML = "查看解析";
@@ -904,20 +912,24 @@
     };
 
     var mdeMap = {};
-    function genMdNote(...questionIds) {
-        questionIds.forEach(questionId => {
-            let easyMDE = new EasyMDE(Object.assign({}, mdOptions, {element: document.getElementById(`mdNote-${questionId}`)}));
-            mdeMap[questionId] = easyMDE;
-            let content = document.getElementById(`note-${questionId}`).innerText;
-            if(content.length > 0) {
-                easyMDE.value(content);
-                easyMDE.togglePreview();
-            }
-        });
+    function ensureMdNote(questionId) {
+        if (mdeMap[questionId]) return mdeMap[questionId];
+        let el = document.getElementById(`mdNote-${questionId}`);
+        if (!el) return null;
+        let easyMDE = new EasyMDE(Object.assign({}, mdOptions, { autofocus: false, element: el }));
+        mdeMap[questionId] = easyMDE;
+        let noteEl = document.getElementById(`note-${questionId}`);
+        let content = noteEl ? noteEl.innerText : '';
+        if (content.length > 0) {
+            easyMDE.value(content);
+            easyMDE.togglePreview();
+        }
+        return easyMDE;
     }
 
     function saveNote(questionId) {
-        let noteContent = mdeMap[questionId].value();
+        let inst = ensureMdNote(questionId);
+        let noteContent = inst ? inst.value() : '';
         fetch(`/api/saveNote/${questionId}`, {
             method: 'POST',
             headers: {
@@ -963,8 +975,6 @@
             }
         })
     }
-
-    genMdNote(<%= concernQuestions.map(i => i.questionId) %>)
 
     let myChart = echarts.init(document.getElementById('costChart'));
     let costDatas = JSON.parse(document.getElementById('costArr').value);
@@ -1052,7 +1062,7 @@
             type: 'bar',
             data: datas.map(item => {
                 let itemStyle;
-                if (flashWarning && !item.correct) {
+                if (!item.correct) {
                     itemStyle = {
                         borderColor:"#de0000",
                         borderWidth:2,
@@ -1231,30 +1241,17 @@
 
     });
 
-    var flashWarning = true;
-    var currentInterval;
     function applyOption(data) {
-        if (currentInterval) {
-            clearInterval(currentInterval)
-        }
-        currentInterval = setInterval(function () {
-            flashWarning = !flashWarning;
-            myChart.setOption(option(data));
-        }, 1000);
-        myChart.setOption(option(data));
+        myChart.setOption(option(data), true);
     }
 
     applyOption(costDatas);
 
     let idxMap = {};
-    function genIdxMap(idxStr) {
-        let questions = JSON.parse(idxStr);
-        questions.forEach(q => {
-            idxMap[q.idx] = q.questionId + '-tag';
-        });
-    }
-
-    genIdxMap(`<%- JSON.stringify(concernQuestions.map(q => ({idx: q.idx, questionId: q.questionId})))%>`);
+    const idxSource = <%- JSON.stringify(concernQuestions.map(q => ({idx: q.idx, questionId: q.questionId}))).replace(/</g, '\\u003c') %>;
+    idxSource.forEach(q => {
+        idxMap[q.idx] = q.questionId + '-tag';
+    });
     myChart.on('click', function (params) {
         location.hash = idxMap[params.name];
     });

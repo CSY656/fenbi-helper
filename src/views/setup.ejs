@@ -15,18 +15,46 @@
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
             color: #333;
             min-height: 100vh;
+        }
+        .setup-wrap {
             display: flex;
-            align-items: center;
+            align-items: flex-start;
             justify-content: center;
-            padding: 20px;
+            padding: 28px 20px 40px;
         }
         .container {
             width: 100%;
-            max-width: 640px;
+            max-width: 680px;
             background: #ffffff;
             border-radius: 12px;
             box-shadow: 0 8px 30px rgba(0, 0, 0, 0.08);
             overflow: hidden;
+        }
+        .offline-quick-card {
+            background: #f6ffed;
+            border: 1px solid #b7eb8f;
+            border-radius: 8px;
+            padding: 12px 16px;
+            margin-bottom: 18px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+        .offline-quick-links {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+        .offline-quick-links a {
+            text-decoration: none;
+            font-size: 13px;
+            padding: 5px 12px;
+            border-radius: 5px;
+            color: #fff;
+            background: #1890ff;
+            font-weight: 500;
         }
         .header {
             background: linear-gradient(135deg, #1890ff, #096dd9);
@@ -217,18 +245,32 @@
     </style>
 </head>
 <body>
+<%- include('partials/navbar', { activePage: 'setup', brandText: '粉笔刷题助手 - 账号与模型配置' }) %>
 
+<div class="setup-wrap">
 <div class="container">
     <div class="header">
         <h1>粉笔刷题助手 - 配置中心</h1>
-        <p>题库凭据管理与自定义申论大模型批改配置</p>
+        <p>题库凭据管理、公安专业本地题库与自定义 AI 模型配置</p>
     </div>
 
     <div class="content">
+        <div class="offline-quick-card">
+            <div style="font-size: 13px; color: #237804;">
+                <strong>免登录离线可用：</strong>无需导入粉笔 Cookie 也可直接开始训练
+            </div>
+            <div class="offline-quick-links">
+                <a href="/practice/gongzhuan" style="background: #1d39c4;">公安专业 (1657题)</a>
+                <a href="/practice/xingce">行测精选</a>
+                <a href="/practice/essay" style="background: #389e0d;">申论 AI 批改</a>
+                <a href="/calc" style="background: #d46b08;">资料速算特训</a>
+            </div>
+        </div>
+
         <% if (hasCookie) { %>
             <div class="status-box">
                 <div class="status-text">
-                    <strong>题库已连接</strong>
+                    <strong>粉笔在线题库已连接</strong>
                     <% if (userInfo && userInfo.nick) { %>
                         (当前账号: <%= userInfo.nick %>)
                     <% } else { %>
@@ -236,15 +278,14 @@
                     <% } %>
                 </div>
                 <div class="status-actions">
-                    <a href="/practice/xingce" class="btn-enter">行测刷题</a>
-                    <a href="/practice/essay" class="btn-enter" style="background: #52c41a;">申论研习</a>
+                    <a href="/history-category-complex" class="btn-enter">进入分类看板</a>
                     <button type="button" class="btn-logout" onclick="logout()">退出</button>
                 </div>
             </div>
         <% } else { %>
             <div class="status-box inactive">
                 <div class="status-text">
-                    未检测到粉笔登录态，建议先导入 Cookie 启用全量题库
+                    未导入粉笔 Cookie（如需同步个人历史看板、在线全量行测/申论套卷及收藏笔记，请在下方粘贴 Cookie）
                 </div>
             </div>
         <% } %>
@@ -331,6 +372,7 @@
 
         <div id="alertMsg" class="alert-msg"></div>
     </div>
+</div>
 </div>
 
 <script>

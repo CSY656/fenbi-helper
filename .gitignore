@@ -124,4 +124,11 @@ dist
 yarn.lock
 pnpm-lock.yaml
 package-lock.json
-data/
+data/*
+!data/gongzhuan_questions.json
+!data/gongzhuan_explanations.json
+
+# 本地大文件 / 扫描件 / 临时处理目录（含本地凭据，禁止入库）
+*.pdf
+.box-agent-scratch/
+*.out

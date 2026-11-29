@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const percentile = require('percentile');
 
 const {httpRequest} = require('../util/httpUtil');
+const {sanitizeRichHtml} = require('../util/htmlSanitizer');
 
 const HISTORY_CACHE_TTL_MS = 3 * 60 * 1000;
 const exerciseHistoryCache = new Map();
@@ -369,6 +370,7 @@ let getNotesMapByIds = async function (questionIds, cookie) {
 };
 
 exports.mapWithConcurrency = mapWithConcurrency;
+exports.getCollectsByIds = getCollectsByIds;
 
 exports.getExerciseHistory = async function (cookie, options = {}) {
     const cacheKey = getCacheKey(cookie);
@@ -466,9 +468,13 @@ exports.getQuestion = async function (questionId, cookie) {
     q.correctRatio = typeof qMeta.correctRatio === 'number' ? qMeta.correctRatio : 0;
     q.totalCount = qMeta.totalCount || 0;
 
-    q.options = (q.accessories && q.accessories[0] && q.accessories[0].options) || [];
+    q.content = sanitizeRichHtml(q.content || '');
+    q.solution = sanitizeRichHtml(q.solution || '');
+    q.options = ((q.accessories && q.accessories[0] && q.accessories[0].options) || []).map(opt => sanitizeRichHtml(opt));
     if (q.material && typeof q.material === 'object') {
-        q.material = q.material.content || '';
+        q.material = sanitizeRichHtml(q.material.content || '');
+    } else {
+        q.material = sanitizeRichHtml(q.material || '');
     }
 
     return {
@@ -516,8 +522,8 @@ exports.getResultObj = async function (exerciseId, costThreshold, cookie) {
     let concernSourceCountMap = {};
     concernQuestions.forEach(q => {
         let solutionObj = solutionMap[q.questionId] || {};
-        q.content = solutionObj.content || '';
-        q.options = (solutionObj.accessories && solutionObj.accessories[0] && solutionObj.accessories[0].options) || [];
+        q.content = sanitizeRichHtml(solutionObj.content || '');
+        q.options = ((solutionObj.accessories && solutionObj.accessories[0] && solutionObj.accessories[0].options) || []).map(opt => sanitizeRichHtml(opt));
         q.difficulty = solutionObj.difficulty;
         q.correctAnswer = solutionObj.correctAnswer;
         q.source = solutionObj.source || '未知来源';
@@ -536,7 +542,7 @@ exports.getResultObj = async function (exerciseId, costThreshold, cookie) {
         q.keypoints = (solutionObj.keypoints || []).map(i => (typeof i === 'string' ? i : (i && i.name ? i.name : ''))).filter(Boolean);
         q.tags = (solutionObj.tags || []).map(i => (typeof i === 'string' ? i : (i && i.name ? i.name : ''))).filter(Boolean);
 
-        q.solution = solutionObj.solution || '';
+        q.solution = sanitizeRichHtml(solutionObj.solution || '');
 
         let qMeta = solutionObj.questionMeta || {};
         q.mostWrongAnswer = qMeta.mostWrongAnswer || '';
@@ -554,9 +560,9 @@ exports.getResultObj = async function (exerciseId, costThreshold, cookie) {
         }
 
         if (solutionObj.material && typeof solutionObj.material === 'object') {
-            q.material = solutionObj.material.content || '';
+            q.material = sanitizeRichHtml(solutionObj.material.content || '');
         } else {
-            q.material = '';
+            q.material = sanitizeRichHtml(solutionObj.material || '');
         }
     });
 
