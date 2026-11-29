@@ -1,0 +1,1035 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>公安专业刷题 - 小题狂刷</title>
+    <script src="/exam-assist.js"></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            background: #f5f7fa;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            color: #333; min-height: 100vh;
+        }
+        .notice-banner {
+            max-width: 1160px; margin: 14px auto 0; padding: 10px 16px; border-radius: 8px;
+            font-size: 13px; background: #fff7e6; border: 1px solid #ffd591; color: #ad4e00; line-height: 1.6;
+        }
+        .main-wrapper { max-width: 1200px; margin: 16px auto 24px; padding: 0 20px; display: flex; gap: 24px; align-items: flex-start; }
+        .question-panel {
+            flex: 1; min-width: 0; background: #fff; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+            padding: 24px 30px; min-height: 580px; display: flex; flex-direction: column; justify-content: space-between;
+        }
+        .header-toolbar {
+            display: flex; align-items: center; justify-content: space-between;
+            padding-bottom: 16px; border-bottom: 1px solid #f0f0f0; margin-bottom: 20px; flex-wrap: wrap; gap: 10px;
+        }
+        .module-selector select {
+            padding: 6px 12px; border-radius: 4px; border: 1px solid #d9d9d9; font-size: 14px; outline: none; cursor: pointer; max-width: 400px;
+        }
+        .toolbar-right { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+        .assist-toggle { font-size: 12.5px; color: #595959; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; user-select: none; }
+        .mode-switch { display: flex; background: #f0f0f0; border-radius: 6px; padding: 2px; }
+        .mode-btn { padding: 4px 12px; font-size: 13px; border: none; background: transparent; cursor: pointer; border-radius: 4px; color: #666; transition: all 0.2s; }
+        .mode-btn.active { background: #fff; color: #1890ff; font-weight: 500; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+        .q-meta { font-size: 13px; color: #8c8c8c; margin-bottom: 12px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .q-tag { background: #f0f5ff; color: #2f54eb; padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; }
+        .q-tag.multi { background: #fff7e6; color: #d46b08; }
+        .q-tag.scene { background: #f9f0ff; color: #722ed1; border: 1px solid #efdbff; }
+        .q-tag.noans { background: #f5f5f5; color: #999; }
+        .q-material { font-size: 14px; line-height: 1.75; color: #444; background: #f6f8fa; border-left: 3px solid #722ed1; padding: 11px 14px; margin-bottom: 14px; white-space: pre-wrap; border-radius: 4px; }
+        .q-figs { margin-bottom: 14px; display: flex; flex-direction: column; gap: 10px; }
+        .q-figs img { max-width: 100%; border: 1px solid #e8e8e8; border-radius: 6px; background: #fff; cursor: zoom-in; }
+        .q-figs .fig-cap { font-size: 12px; color: #8c8c8c; margin-top: 2px; }
+        .fig-lightbox { position: fixed; inset: 0; background: rgba(0,0,0,0.75); display: none; align-items: center; justify-content: center; z-index: 1200; cursor: zoom-out; }
+        .fig-lightbox img { max-width: 94vw; max-height: 94vh; border-radius: 6px; background: #fff; }
+        .q-content { font-size: 16px; font-weight: 500; line-height: 1.75; color: #262626; margin-bottom: 22px; white-space: pre-wrap; }
+        .options-list { display: flex; flex-direction: column; gap: 12px; margin-bottom: 22px; }
+        .option-item {
+            display: flex; align-items: center; width: 100%; text-align: left; font-family: inherit; color: inherit;
+            padding: 12px 18px; border: 1px solid #e8e8e8; border-radius: 8px; cursor: pointer; transition: all 0.2s;
+            font-size: 15px; background: #fff; user-select: none;
+        }
+        .option-item:hover { border-color: #91d5ff; background: #f7faff; }
+        .option-prefix {
+            width: 28px; height: 28px; border-radius: 50%; border: 1px solid #d9d9d9;
+            display: flex; align-items: center; justify-content: center; margin-right: 14px;
+            font-weight: 600; font-size: 14px; color: #595959; flex-shrink: 0; transition: all 0.2s;
+        }
+        .option-item.selected { border-color: #1890ff; background: #e6f7ff; }
+        .option-item.selected .option-prefix { background: #1890ff; color: #fff; border-color: #1890ff; }
+        .option-item.correct { border-color: #52c41a !important; background: #f6ffed !important; }
+        .option-item.correct .option-prefix { background: #52c41a !important; color: #fff !important; border-color: #52c41a !important; }
+        .option-item.wrong { border-color: #ff4d4f !important; background: #fff1f0 !important; }
+        .option-item.wrong .option-prefix { background: #ff4d4f !important; color: #fff !important; border-color: #ff4d4f !important; }
+        .answer-feedback { padding: 12px 16px; border-radius: 8px; margin: -6px 0 14px; font-size: 15px; font-weight: 600; line-height: 1.6; display: none; }
+        .answer-feedback.correct { color: #237804; background: #f6ffed; border: 1px solid #b7eb8f; }
+        .answer-feedback.wrong { color: #cf1322; background: #fff1f0; border: 1px solid #ffa39e; }
+        .answer-feedback.unavailable { color: #ad6800; background: #fffbe6; border: 1px solid #ffe58f; }
+
+        /* 2026新法提醒 + 考点检索 + AI讲题面板 */
+        .knowledge-panel { margin: 4px 0 16px; display: none; flex-direction: column; gap: 12px; }
+        .newlaw-alert {
+            background: #fff2f0; border: 1px solid #ffccc7; border-left: 4px solid #ff4d4f;
+            border-radius: 8px; padding: 12px 15px; font-size: 13.5px; line-height: 1.65; color: #820014;
+        }
+        .newlaw-alert-title { font-weight: 700; color: #cf1322; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; }
+        .newlaw-legacy { margin-top: 6px; font-size: 12.5px; color: #ad4e00; background: #fff7e6; padding: 4px 8px; border-radius: 4px; }
+        .kp-box { background: #f8faff; border: 1px solid #d6e4ff; border-radius: 8px; padding: 12px 15px; }
+        .kp-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+        .kp-header-title { font-size: 13.5px; font-weight: 600; color: #1d39c4; }
+        .kp-card { background: #fff; border: 1px solid #e6eeff; border-radius: 6px; padding: 10px 12px; margin-top: 8px; }
+        .kp-card-title { font-size: 13px; font-weight: 600; color: #262626; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+        .kp-part-pill { font-size: 11px; padding: 1px 6px; border-radius: 3px; background: #f0f5ff; color: #2f54eb; font-weight: normal; }
+        .kp-card-body { font-size: 13px; line-height: 1.65; color: #555; white-space: pre-wrap; }
+        .ai-explain-btn {
+            padding: 5px 12px; font-size: 12.5px; border-radius: 5px; cursor: pointer;
+            border: 1px solid #1890ff; background: #1890ff; color: #fff; font-weight: 500; transition: all 0.2s;
+        }
+        .ai-explain-btn:hover { background: #40a9ff; border-color: #40a9ff; }
+        .ai-explain-btn:disabled { background: #bfbfbf; border-color: #bfbfbf; cursor: not-allowed; }
+        .ai-explain-box {
+            background: #f6ffed; border: 1px solid #b7eb8f; border-radius: 8px; padding: 12px 15px;
+            font-size: 13.5px; line-height: 1.75; color: #262626; white-space: pre-wrap; display: none;
+        }
+        .ai-explain-meta { font-size: 12px; color: #389e0d; margin-bottom: 6px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+        .bottom-bar { display: flex; align-items: center; justify-content: space-between; padding-top: 18px; border-top: 1px solid #f0f0f0; margin-top: auto; flex-wrap: wrap; gap: 8px; }
+        .btn-action { padding: 8px 18px; font-size: 14px; border-radius: 6px; cursor: pointer; border: 1px solid #d9d9d9; background: #fff; transition: all 0.2s; }
+        .btn-action:hover { color: #1890ff; border-color: #1890ff; }
+        .btn-primary { background: #1890ff; color: #fff; border-color: #1890ff; }
+        .btn-primary:hover { background: #40a9ff; color: #fff; }
+        .side-panel { width: 320px; flex-shrink: 0; display: flex; flex-direction: column; gap: 18px; }
+        .card-box { background: #fff; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); padding: 18px 20px; }
+        .card-header { font-size: 15px; font-weight: 600; margin-bottom: 14px; display: flex; align-items: center; justify-content: space-between; }
+        .timer-badge { font-family: monospace; font-size: 15px; color: #ff7a45; font-weight: 600; }
+        .card-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; max-height: 420px; overflow-y: auto; }
+        .card-num {
+            height: 36px; border: 1px solid #d9d9d9; border-radius: 6px; background: #fff; font-family: inherit; color: inherit;
+            display: flex; align-items: center; justify-content: center; font-size: 13px; cursor: pointer; transition: all 0.2s; user-select: none;
+        }
+        .card-num:hover { border-color: #1890ff; color: #1890ff; }
+        .card-num.current { border-color: #1890ff; background: #e6f7ff; color: #1890ff; font-weight: 600; }
+        .card-num.answered { background: #d6e4ff; border-color: #adc6ff; color: #1d39c4; }
+        .card-num.correct { background: #d9f7be; border-color: #b7eb8f; color: #389e0d; }
+        .card-num.wrong { background: #ffccc7; border-color: #ffa39e; color: #cf1322; }
+        .btn-finish { width: 100%; padding: 10px; background: #52c41a; color: #fff; border: none; border-radius: 6px; font-size: 15px; font-weight: 500; cursor: pointer; margin-top: 16px; }
+        .btn-finish:hover { background: #73d13d; }
+        .stat-line { font-size: 13px; color: #666; margin-top: 10px; line-height: 1.8; }
+        .stat-line b { color: #1890ff; }
+        .shortcut-hint { font-size: 12px; color: #8c8c8c; margin-top: 10px; line-height: 1.65; }
+        .note-box { margin: 4px 0 18px; border: 1px solid #ffe58f; background: #fffbe6; border-radius: 8px; padding: 12px 14px; }
+        .note-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+        .note-title { font-size: 13px; font-weight: 600; color: #ad6800; }
+        .note-status { font-size: 12px; color: #8c8c8c; }
+        .note-input {
+            width: 100%; min-height: 76px; resize: vertical; font-family: inherit; font-size: 14px; line-height: 1.6;
+            padding: 8px 10px; border: 1px solid #ffd591; border-radius: 6px; outline: none; background: #fff; color: #333;
+        }
+        .note-input:focus { border-color: #fa8c16; }
+        .note-actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+        .note-btn { padding: 4px 12px; font-size: 13px; border-radius: 5px; cursor: pointer; border: 1px solid #ffd591; background: #fff; color: #ad6800; }
+        .note-btn:hover { border-color: #fa8c16; color: #fa8c16; }
+        .note-btn.primary { background: #fa8c16; border-color: #fa8c16; color: #fff; }
+        .note-btn.primary:hover { background: #ffa940; color: #fff; }
+        .card-num.noted { box-shadow: inset 0 -3px 0 #fa8c16; }
+        .progress-line { font-size: 12px; color: #8c8c8c; margin-top: 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .link-btn { border: none; background: none; color: #1890ff; cursor: pointer; font-size: 12px; padding: 0; text-decoration: underline; }
+        .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); display: none; align-items: center; justify-content: center; z-index: 1000; }
+        .modal-box { background: #fff; border-radius: 12px; width: 480px; max-width: 92vw; padding: 26px 30px; text-align: center; box-shadow: 0 10px 30px rgba(0,0,0,0.15); }
+        .score-big { font-size: 44px; font-weight: 700; color: #1890ff; margin: 10px 0; }
+        .breakdown-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0 16px; text-align: center; }
+        .breakdown-cell { background: #f7f9fc; border: 1px solid #eaeef5; border-radius: 6px; padding: 8px 6px; font-size: 12px; color: #555; }
+        .breakdown-cell b { display: block; font-size: 15px; color: #1d39c4; margin-top: 2px; }
+        @media (max-width: 920px) {
+            .main-wrapper { flex-direction: column; }
+            .side-panel { width: 100%; }
+        }
+    </style>
+</head>
+<body>
+
+<%- include('partials/navbar', { activePage: 'gongzhuan', brandText: '公安专业刷题 - 小题狂刷' }) %>
+
+<div style="padding: 0 20px;">
+    <div class="notice-banner">
+        题库来源：桐哥讲公专《小题狂刷2027》下册真题 + 上册章节练习（<%- total %> 题，<%- withAnswer %> 题有答案）。
+        已打通本地《公专考点提炼》智能关联与 <b>2026.1.1 新《治安管理处罚法》/ 新《监察法》变动自动预警</b>；情境题严格按真实招警考试<b>不定项选择规则</b>（1个或多个正确答案，不剧透单多选）作答。
+    </div>
+</div>
+
+<div class="main-wrapper">
+    <div class="question-panel">
+        <div>
+            <div class="header-toolbar">
+                <div class="module-selector">
+                    <select id="moduleSelect" onchange="changeModule()">
+                        <% for (let mod of modules) { %>
+                            <option value="<%= mod.id %>" <%= currentModuleId == mod.id ? 'selected' : '' %>>
+                                <%= mod.name %> (<%= mod.count %>题)
+                            </option>
+                        <% } %>
+                    </select>
+                </div>
+                <div class="toolbar-right">
+                    <label class="assist-toggle" title="自动高亮题干中的“不正确/不属于/错误的是”等选非陷阱词">
+                        <input type="checkbox" id="negHighlightToggle" checked onchange="toggleNegHighlight()">
+                        <span>选非词警示</span>
+                    </label>
+                    <div class="mode-switch">
+                        <button class="mode-btn active" id="modePracticeBtn" onclick="setMode('practice')">即做即判</button>
+                        <button class="mode-btn" id="modeExamBtn" onclick="setMode('exam')">模考交卷</button>
+                    </div>
+                </div>
+            </div>
+            <div class="q-meta">
+                <span class="q-tag" id="qTypeTag">单选题</span>
+                <span id="qIndexText">第 1 / <%= questions.length %> 题</span>
+                <span class="ea-qtimer-badge" id="qTimerBadge">本题 00:00</span>
+                <span id="qAnsTag" style="margin-left:auto;"></span>
+            </div>
+            <div class="q-material" id="qMaterial" style="display:none;"></div>
+            <div class="q-figs" id="qFigs" style="display:none;"></div>
+            <div class="q-content" id="qContent">正在加载题目...</div>
+            <div class="options-list" id="optionsList"></div>
+            <div class="answer-feedback" id="answerFeedback" role="status" aria-live="polite"></div>
+
+            <!-- 2026新法提醒 + 关联《公专考点提炼》 + AI逐项讲题 -->
+            <div class="knowledge-panel" id="knowledgePanel">
+                <div id="newLawAlertArea"></div>
+                <div class="kp-box">
+                    <div class="kp-header">
+                        <span class="kp-header-title">📚 关联《公专考点提炼》核心讲义</span>
+                        <button type="button" class="ai-explain-btn" id="aiExplainBtn" onclick="requestAIExplain(false)">🤖 AI 逐项深度讲题</button>
+                    </div>
+                    <div id="kpCardsArea" style="font-size:12.5px;color:#8c8c8c;">正在匹配关联考点…</div>
+                </div>
+                <div class="ai-explain-box" id="aiExplainBox">
+                    <div class="ai-explain-meta">
+                        <span id="aiExplainMetaText">AI 讲题解析</span>
+                        <button type="button" class="link-btn" onclick="requestAIExplain(true)">重新生成</button>
+                    </div>
+                    <div id="aiExplainContent"></div>
+                </div>
+            </div>
+
+            <div class="note-box" id="noteBox" style="display:none;">
+                <div class="note-head">
+                    <span class="note-title">📝 我的笔记（错题复盘）</span>
+                    <span class="note-status" id="noteStatus"></span>
+                </div>
+                <textarea class="note-input" id="noteInput" placeholder="记录错因、易混点、法条依据…（自动保存，切换套卷后仍在）"></textarea>
+                <div class="note-actions">
+                    <button class="note-btn primary" onclick="saveNoteNow()">保存笔记</button>
+                    <button class="note-btn" onclick="clearNote()">删除</button>
+                    <span class="note-status" id="noteUpdated"></span>
+                </div>
+            </div>
+        </div>
+        <div class="bottom-bar">
+            <div>
+                <button class="btn-action" onclick="prevQuestion()">上一题 (←)</button>
+                <button class="btn-action" onclick="nextQuestion()" style="margin-left:8px;">下一题 (→)</button>
+            </div>
+            <div>
+                <button class="btn-action" id="submitExamBtn" onclick="finishExam()" style="display:none;margin-left:8px;">交卷查看报告</button>
+                <button class="btn-action btn-primary" id="confirmBtn" onclick="confirmAnswer()" style="display:none;margin-left:8px;">确认答案 (Enter)</button>
+                <button class="btn-action" id="showAnswerBtn" onclick="showAnswer()" style="margin-left:8px;">显示答案</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="side-panel">
+        <div class="card-box">
+            <div class="card-header"><span>答题卡</span><span style="display:flex;align-items:center;gap:8px;"><button class="btn-action" id="pauseBtn" onclick="togglePause()" style="padding:2px 10px;font-size:12px;">⏸ 暂停</button><span class="timer-badge" id="timerBadge">00:00</span></span></div>
+            <div class="card-grid" id="cardGrid"></div>
+            <div class="stat-line" id="statLine"></div>
+            <div class="progress-line">
+                <span id="saveStatus">进度自动保存</span>
+                <button class="link-btn" onclick="resetProgress()">清空本卷记录</button>
+                <button class="link-btn" id="wrongOnlyBtn" onclick="toggleWrongOnly()" style="display:none;">只看错题</button>
+            </div>
+            <button class="btn-finish" id="sideFinishBtn" onclick="finishExam()" style="display:none;">交卷</button>
+        </div>
+        <div class="card-box">
+            <div style="font-size:14px;font-weight:600;margin-bottom:6px;">实战辅助说明</div>
+            <div class="shortcut-hint">
+                <p>• <b>情境题·不定项</b>（紫色）与<b>多选题</b>（橙色）：选完后点【确认答案】或按 <code>Enter</code> 判题，还原考场不剧透答案个数</p>
+                <p>• <b>排除干扰项</b>：点击选项右侧「排除」或<b>鼠标右键</b>选项可划掉干扰项</p>
+                <p>• <b>选非词警示</b>：自动标红题干中「不正确 / 不属于 / 错误的是」防审题失误</p>
+                <p>• 判题或交卷后自动关联《公专考点提炼》讲义与 <b>2026新法修改提示</b>，并支持一键 AI 讲题</p>
+                <p>• 键盘 <code>A</code>~<code>D</code> 选答案，<code>←</code>/<code>→</code> 切题</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="fig-lightbox" id="figLightbox" onclick="this.style.display='none'"><img id="figLightboxImg" src="" alt="插图放大"></div>
+
+<div class="modal-overlay" id="pauseOverlay" style="z-index:900;">
+    <div class="modal-box">
+        <h2>⏸ 已暂停</h2>
+        <p style="color:#666;font-size:14px;margin:12px 0 18px;">计时已停止，题目已遮罩。休息好后点击下方按钮继续。</p>
+        <button class="btn-action btn-primary" style="width:100%;" onclick="togglePause()">▶ 继续答题</button>
+    </div>
+</div>
+
+<div class="modal-overlay" id="resultModal">
+    <div class="modal-box">
+        <h2>模考结算报告</h2>
+        <div class="score-big" id="resultScore">0%</div>
+        <div class="breakdown-grid" id="resultBreakdown"></div>
+        <p style="color:#666;font-size:13.5px;line-height:1.6;margin-bottom:18px;" id="resultStats"></p>
+        <div style="display:flex;gap:10px;">
+            <button class="btn-action" style="flex:1;" onclick="closeModal()">逐题复盘</button>
+            <button class="btn-action btn-primary" style="flex:1;" onclick="location.reload()">返回</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    const questions = <%- JSON.stringify(questions).replace(/</g, '\\u003c') %>;
+    const CURRENT_MODULE_ID = <%- JSON.stringify(currentModuleId) %>;
+    const INITIAL_MODE = <%- JSON.stringify(initialMode || 'practice') %>;
+    const SAVED_PROGRESS = <%- JSON.stringify(savedProgress || {}) %>;
+    let notes = <%- JSON.stringify(savedNotes || {}) %>;   // { questionId: {text, updatedAt} }
+    let currentIndex = 0;
+    let mode = 'practice';
+    let userAnswers = {};   // { idx: [selectedChoiceIndices] }
+    let revealed = {};      // { questionId: true } 按题目 ID 记录已显示答案
+    let submitted = {};     // { questionId: true } 按题目 ID 记录多选/不定项已确认
+    let secondsElapsed = 0;
+    let timer = null;
+    let isExamFinished = false;
+    let isPaused = false;
+    let wrongOnly = false;
+    let negHighlightEnabled = true;
+    const LETTERS = ['A', 'B', 'C', 'D'];
+
+    const elimStore = window.ExamAssist ? ExamAssist.createEliminationStore() : null;
+    const qTimer = window.ExamAssist ? ExamAssist.createQuestionTimer({
+        badgeEl: document.getElementById('qTimerBadge'),
+        overtimeSeconds: 55,
+        isPausedFn: () => isPaused || isExamFinished
+    }) : null;
+
+    const knowledgeCache = {};   // { questionId: { cards, newLawAlerts } }
+    const aiExplainCache = {};   // { questionId: { explanation, engine, modelUsed, fallback, fallbackReason } }
+
+    function qKey(q) {
+        return q ? String(q.id) : '';
+    }
+
+    // 真实公专考试规则：上册 scene 题，或下册整卷（moduleId<=13）第71题及以后带情境材料的均为「情境题（不定项选择）」
+    function isScene(q) {
+        if (!q) return false;
+        return q.qtype === 'scene' || Boolean(q.material && Number(q.moduleId) <= 13 && Number(q.num) >= 71);
+    }
+    function isPureMulti(q) {
+        if (!q || isScene(q)) return false;
+        return q.qtype === 'multi' || Boolean(q.correctAnswer && Array.isArray(q.correctAnswer.choices) && q.correctAnswer.choices.length > 1);
+    }
+    // 多选题与情境不定项均允许勾选多个选项，且在练习模式下需点击「确认答案」后判题（防泄题）
+    function needsConfirm(q) {
+        return isScene(q) || isPureMulti(q);
+    }
+    function isSubmittedQuestion(q) {
+        return Boolean(q && submitted[qKey(q)]);
+    }
+    function isRevealedQuestion(q) {
+        return Boolean(q && revealed[qKey(q)]);
+    }
+
+    // ==================== 进度持久化 ====================
+    let saveTimer = null;
+    function setSaveStatus(text) {
+        const el = document.getElementById('saveStatus');
+        if (el) el.innerText = text;
+    }
+    function collectProgress() {
+        const answers = {};
+        Object.keys(userAnswers).forEach(idx => {
+            const q = questions[idx];
+            const picks = userAnswers[idx] || [];
+            if (q && picks.length > 0) answers[q.id] = picks;
+        });
+        return {
+            moduleId: CURRENT_MODULE_ID, mode, answers,
+            submitted: Object.keys(submitted).map(id => 'q:' + id),
+            revealed: Object.keys(revealed).map(id => 'q:' + id),
+            secondsElapsed, examFinished: isExamFinished, currentIndex
+        };
+    }
+    function flushProgressBeacon() {
+        try {
+            navigator.sendBeacon('/api/gongzhuan/progress',
+                new Blob([JSON.stringify(collectProgress())], { type: 'application/json' }));
+        } catch (e) {}
+    }
+    function persistProgress(immediate) {
+        if (saveTimer) clearTimeout(saveTimer);
+        const send = () => {
+            setSaveStatus('保存中…');
+            fetch('/api/gongzhuan/progress', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(collectProgress())
+            }).then(r => r.json()).then(d => {
+                setSaveStatus(d && d.success ? '进度已保存' : '进度保存失败');
+            }).catch(() => setSaveStatus('进度保存失败（离线）'));
+        };
+        if (immediate) send(); else saveTimer = setTimeout(send, 600);
+    }
+    function restoreProgress(p) {
+        userAnswers = {}; revealed = {}; submitted = {};
+        if (!p) return;
+        const idxById = {};
+        questions.forEach((q, i) => { idxById[String(q.id)] = i; });
+        Object.keys(p.answers || {}).forEach(qid => {
+            const i = idxById[String(qid)];
+            if (i !== undefined) userAnswers[i] = (p.answers[qid] || []).slice();
+        });
+        const restoreStateMap = (arr, target) => {
+            (arr || []).forEach(entry => {
+                if (typeof entry === 'string' && entry.startsWith('q:')) {
+                    const id = entry.slice(2);
+                    if (idxById[id] !== undefined) target[id] = true;
+                } else if (Number.isInteger(entry) && entry >= 0 && entry < questions.length) {
+                    target[String(questions[entry].id)] = true;
+                }
+            });
+        };
+        restoreStateMap(p.submitted, submitted);
+        restoreStateMap(p.revealed, revealed);
+        secondsElapsed = Number(p.secondsElapsed) || 0;
+        isExamFinished = Boolean(p.examFinished);
+        currentIndex = Math.min(Math.max(0, Number(p.currentIndex) || 0), Math.max(0, questions.length - 1));
+    }
+    function resetProgress() {
+        if (!confirm('清空本套卷在当前模式下的作答记录与计时？（笔记会保留）')) return;
+        fetch('/api/gongzhuan/progress/clear', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ moduleId: CURRENT_MODULE_ID, mode })
+        }).then(() => { location.href = '/practice/gongzhuan?moduleId=' + encodeURIComponent(CURRENT_MODULE_ID) + '&mode=' + mode; })
+          .catch(() => alert('清空失败，请重试'));
+    }
+
+    // ==================== 关联考点与 AI 讲题 ====================
+    function isQuestionJudgedOrRevealed(idx) {
+        const q = questions[idx];
+        if (!q) return false;
+        if (mode === 'exam') return isExamFinished;
+        const picked = userAnswers[idx] || [];
+        return isRevealedQuestion(q) || (needsConfirm(q) ? isSubmittedQuestion(q) : picked.length > 0);
+    }
+
+    async function loadAndRenderKnowledge(q) {
+        const panel = document.getElementById('knowledgePanel');
+        const alertArea = document.getElementById('newLawAlertArea');
+        const cardsArea = document.getElementById('kpCardsArea');
+        const aiBox = document.getElementById('aiExplainBox');
+
+        if (!q || !isQuestionJudgedOrRevealed(currentIndex)) {
+            panel.style.display = 'none';
+            return;
+        }
+        panel.style.display = 'flex';
+        const qid = qKey(q);
+
+        // 恢复本题已生成的 AI 讲题内容
+        if (aiExplainCache[qid]) {
+            renderAIExplainResult(aiExplainCache[qid]);
+        } else {
+            aiBox.style.display = 'none';
+        }
+
+        if (!knowledgeCache[qid]) {
+            alertArea.textContent = '';
+            cardsArea.textContent = '正在匹配《公专考点提炼》关联讲义…';
+            try {
+                const res = await fetch('/api/gongzhuan/knowledge/' + encodeURIComponent(qid));
+                if (res.ok) {
+                    knowledgeCache[qid] = await res.json();
+                }
+            } catch (e) {}
+        }
+
+        // 防止切题竞态覆盖当前题展示
+        if (qKey(questions[currentIndex]) !== qid) return;
+        const data = knowledgeCache[qid] || { cards: [], newLawAlerts: [] };
+
+        // 渲染 2026 新法预警
+        alertArea.textContent = '';
+        (data.newLawAlerts || []).forEach(al => {
+            const wrap = document.createElement('div');
+            wrap.className = 'newlaw-alert';
+            const title = document.createElement('div');
+            title.className = 'newlaw-alert-title';
+            title.textContent = '⚖️ ' + al.title;
+            const detail = document.createElement('div');
+            detail.textContent = al.detail;
+            wrap.appendChild(title);
+            wrap.appendChild(detail);
+            if (al.legacyWarning) {
+                const leg = document.createElement('div');
+                leg.className = 'newlaw-legacy';
+                leg.textContent = al.legacyWarning;
+                wrap.appendChild(leg);
+            }
+            alertArea.appendChild(wrap);
+        });
+
+        // 渲染关联讲义卡片
+        cardsArea.textContent = '';
+        const cards = data.cards || [];
+        if (cards.length === 0) {
+            cardsArea.textContent = '未命中高置信度法条条文卡片，可点击右上角【🤖 AI 逐项深度讲题】获取本题针对性拆解。';
+            return;
+        }
+        cards.forEach(c => {
+            const card = document.createElement('div');
+            card.className = 'kp-card';
+            const head = document.createElement('div');
+            head.className = 'kp-card-title';
+            const pill = document.createElement('span');
+            pill.className = 'kp-part-pill';
+            pill.textContent = c.partTitle;
+            const tSpan = document.createElement('span');
+            tSpan.textContent = c.title + (c.badge ? `（${c.badge}）` : '');
+            head.appendChild(pill);
+            head.appendChild(tSpan);
+            const body = document.createElement('div');
+            body.className = 'kp-card-body';
+            body.textContent = c.snippet;
+            card.appendChild(head);
+            card.appendChild(body);
+            cardsArea.appendChild(card);
+        });
+    }
+
+    function renderAIExplainResult(resData) {
+        const aiBox = document.getElementById('aiExplainBox');
+        const metaEl = document.getElementById('aiExplainMetaText');
+        const contentEl = document.getElementById('aiExplainContent');
+        aiBox.style.display = 'block';
+        if (resData.engine === 'llm') {
+            metaEl.textContent = `🤖 大模型深度讲题（${resData.modelUsed || 'LLM'}${resData.cached ? ' · 已缓存秒开' : ''}）`;
+        } else if (resData.fallback) {
+            metaEl.textContent = `📖 本地考点引擎精析（外部模型调用失败已自动降级：${resData.fallbackReason || '网络异常'}）`;
+        } else {
+            metaEl.textContent = '📖 本地《公专考点提炼》引擎精析（在【账号/模型配置】填入 API Key 可解锁逐选项大模型推演）';
+        }
+        contentEl.textContent = resData.explanation || '';
+    }
+
+    async function requestAIExplain(force) {
+        const q = questions[currentIndex];
+        if (!q) return;
+        const qid = qKey(q);
+        const btn = document.getElementById('aiExplainBtn');
+        btn.disabled = true;
+        btn.textContent = '正在推演解析…';
+        try {
+            const res = await fetch('/api/gongzhuan/ai-explain/' + encodeURIComponent(qid), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ force: Boolean(force) })
+            });
+            const data = await res.json();
+            if (res.ok && data.code === 200) {
+                aiExplainCache[qid] = data;
+                if (qKey(questions[currentIndex]) === qid) {
+                    renderAIExplainResult(data);
+                }
+            } else {
+                alert((data && data.message) || '生成讲题解析失败');
+            }
+        } catch (e) {
+            alert('请求失败：' + e.message);
+        } finally {
+            btn.disabled = false;
+            btn.textContent = '🤖 AI 逐项深度讲题';
+        }
+    }
+
+    // ==================== 笔记 ====================
+    let noteTimer = null;
+    function currentNoteId() {
+        const q = questions[currentIndex];
+        return q ? String(q.id) : null;
+    }
+    function renderNote() {
+        const box = document.getElementById('noteBox');
+        const q = questions[currentIndex];
+        const canNote = q && isQuestionJudgedOrRevealed(currentIndex);
+        if (!canNote) { box.style.display = 'none'; return; }
+        box.style.display = 'block';
+        const id = currentNoteId();
+        const n = notes[id];
+        const input = document.getElementById('noteInput');
+        if (document.activeElement !== input) input.value = n ? n.text : '';
+        document.getElementById('noteUpdated').innerText = n && n.updatedAt ? ('上次保存 ' + new Date(n.updatedAt).toLocaleString()) : '';
+        document.getElementById('noteStatus').innerText = n ? '已记录' : '未记录';
+    }
+    function saveNoteNow() {
+        const id = currentNoteId();
+        if (!id) return;
+        const text = document.getElementById('noteInput').value;
+        document.getElementById('noteStatus').innerText = '保存中…';
+        fetch('/api/gongzhuan/note/' + encodeURIComponent(id), {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text })
+        }).then(r => r.json()).then(d => {
+            if (!d || !d.success) { document.getElementById('noteStatus').innerText = (d && d.message) || '保存失败'; return; }
+            if (d.deleted) delete notes[id];
+            else notes[id] = { text: text.trim(), updatedAt: new Date().toISOString() };
+            document.getElementById('noteStatus').innerText = d.deleted ? '已删除' : '已保存';
+            document.getElementById('noteUpdated').innerText = d.deleted ? '' : ('上次保存 ' + new Date().toLocaleString());
+            renderCardGrid();
+        }).catch(() => { document.getElementById('noteStatus').innerText = '保存失败（离线）'; });
+    }
+    function clearNote() {
+        document.getElementById('noteInput').value = '';
+        saveNoteNow();
+    }
+    function scheduleNoteSave() {
+        if (noteTimer) clearTimeout(noteTimer);
+        document.getElementById('noteStatus').innerText = '待保存…';
+        noteTimer = setTimeout(saveNoteNow, 900);
+    }
+
+    // ==================== 只看错题 ====================
+    function isWrongIdx(idx) {
+        const q = questions[idx];
+        const c = getCorrect(q);
+        const picked = userAnswers[idx] || [];
+        if (!c || picked.length === 0) return false;
+        return !isSame(picked, c);
+    }
+    function wrongIdxList() {
+        const out = [];
+        questions.forEach((q, i) => { if (isWrongIdx(i)) out.push(i); });
+        return out;
+    }
+    function toggleWrongOnly() {
+        wrongOnly = !wrongOnly;
+        const btn = document.getElementById('wrongOnlyBtn');
+        btn.innerText = wrongOnly ? '看全部题目' : '只看错题';
+        if (wrongOnly) {
+            const list = wrongIdxList();
+            if (list.length === 0) { wrongOnly = false; btn.innerText = '只看错题'; alert('本卷没有做错的题目'); return; }
+            if (!isWrongIdx(currentIndex)) renderQuestion(list[0]);
+            else renderQuestion(currentIndex);
+        } else {
+            renderQuestion(currentIndex);
+        }
+    }
+
+    function toggleNegHighlight() {
+        negHighlightEnabled = document.getElementById('negHighlightToggle').checked;
+        renderQuestion(currentIndex);
+    }
+
+    function startTimer() {
+        if (timer) clearInterval(timer);
+        timer = setInterval(() => {
+            if (isPaused) return;
+            secondsElapsed++;
+            const m = String(Math.floor(secondsElapsed / 60)).padStart(2, '0');
+            const s = String(secondsElapsed % 60).padStart(2, '0');
+            document.getElementById('timerBadge').innerText = `${m}:${s}`;
+        }, 1000);
+    }
+
+    function togglePause() {
+        if (isExamFinished) return;
+        isPaused = !isPaused;
+        const btn = document.getElementById('pauseBtn');
+        btn.innerText = isPaused ? '▶ 继续' : '⏸ 暂停';
+        btn.classList.toggle('btn-primary', isPaused);
+        document.getElementById('timerBadge').style.opacity = isPaused ? '0.4' : '1';
+        document.getElementById('pauseOverlay').style.display = isPaused ? 'flex' : 'none';
+    }
+
+    function getCorrect(q) {
+        if (!q || !q.hasAnswer) return null;
+        if (q.correctAnswer && Array.isArray(q.correctAnswer.choices)) return q.correctAnswer.choices.slice();
+        if (q.correctAnswer && q.correctAnswer.choice >= 0) return [q.correctAnswer.choice];
+        return null;
+    }
+
+    function init() {
+        mode = (INITIAL_MODE === 'exam') ? 'exam' : 'practice';
+        restoreProgress(SAVED_PROGRESS);
+        document.getElementById('modePracticeBtn').classList.toggle('active', mode === 'practice');
+        document.getElementById('modeExamBtn').classList.toggle('active', mode === 'exam');
+        document.getElementById('sideFinishBtn').style.display = (mode === 'exam' && !isExamFinished) ? 'block' : 'none';
+        document.getElementById('submitExamBtn').style.display = (mode === 'exam' && !isExamFinished) ? 'inline-block' : 'none';
+        document.getElementById('pauseBtn').style.display = isExamFinished ? 'none' : 'inline-block';
+        document.getElementById('showAnswerBtn').style.display = (mode === 'exam' && !isExamFinished) ? 'none' : 'inline-block';
+        if (mode === 'exam' && isExamFinished && wrongIdxList().length > 0) {
+            document.getElementById('wrongOnlyBtn').style.display = 'inline';
+        }
+        renderCardGrid();
+        if (questions.length === 0) {
+            document.getElementById('qContent').innerText = '当前套卷暂无可用题目。';
+            document.querySelector('.bottom-bar').style.display = 'none';
+            return;
+        }
+        renderQuestion(currentIndex);
+        if (!isExamFinished) startTimer();
+        else {
+            const m = String(Math.floor(secondsElapsed / 60)).padStart(2, '0');
+            const s = String(secondsElapsed % 60).padStart(2, '0');
+            document.getElementById('timerBadge').innerText = `${m}:${s}`;
+            if (qTimer) qTimer.stop();
+        }
+        if (Object.keys(userAnswers).length > 0) setSaveStatus('已恢复上次作答记录');
+    }
+
+    function setMode(m) {
+        if (m === mode) return;
+        if (isPaused) togglePause();
+        flushProgressBeacon();
+        wrongOnly = false;
+        const wb = document.getElementById('wrongOnlyBtn');
+        wb.style.display = 'none'; wb.innerText = '只看错题';
+        mode = m;
+        location.href = '/practice/gongzhuan?moduleId=' + encodeURIComponent(CURRENT_MODULE_ID) + '&mode=' + mode;
+    }
+
+    function renderCardGrid() {
+        const grid = document.getElementById('cardGrid');
+        grid.innerHTML = '';
+        questions.forEach((q, idx) => {
+            const el = document.createElement('button');
+            el.type = 'button'; el.className = 'card-num'; el.innerText = idx + 1;
+            if (idx === currentIndex) el.classList.add('current');
+            const picked = userAnswers[idx] || [];
+            const correct = getCorrect(q);
+            const judged = mode === 'exam' ? isExamFinished : (needsConfirm(q) ? isSubmittedQuestion(q) : picked.length > 0);
+            if (mode === 'exam' && !isExamFinished) {
+                if (picked.length > 0) el.classList.add('answered');
+            } else if (picked.length > 0 && correct && judged) {
+                el.classList.add(isSame(picked, correct) ? 'correct' : 'wrong');
+            } else if (picked.length > 0) el.classList.add('answered');
+            el.onclick = () => { if (!isPaused) renderQuestion(idx); };
+            if (notes[String(q.id)]) el.classList.add('noted');
+            if (wrongOnly && !isWrongIdx(idx)) el.style.opacity = '0.25';
+            grid.appendChild(el);
+        });
+        const answered = Object.keys(userAnswers).filter(k => (userAnswers[k] || []).length > 0).length;
+        let statHtml = `已答 <b>${answered}</b> / ${questions.length}　有答案 <b>${questions.filter(q => q.hasAnswer).length}</b>`;
+        if (mode !== 'exam' || isExamFinished) {
+            let right = 0;
+            questions.forEach((q, idx) => {
+                const c = getCorrect(q);
+                const judged = mode === 'exam' ? isExamFinished : (needsConfirm(q) ? isSubmittedQuestion(q) : (userAnswers[idx] || []).length > 0);
+                if (c && judged && isSame(userAnswers[idx] || [], c)) right++;
+            });
+            statHtml = `已答 <b>${answered}</b> / ${questions.length}　判对 <b>${right}</b>　有答案 <b>${questions.filter(q => q.hasAnswer).length}</b>`;
+        }
+        document.getElementById('statLine').innerHTML = statHtml;
+        const noteCount = questions.filter(q => notes[String(q.id)]).length;
+        if (noteCount > 0) document.getElementById('statLine').innerHTML += `　笔记 <b>${noteCount}</b>`;
+    }
+
+    function isSame(a, b) { return a.length === b.length && a.slice().sort().join(',') === b.slice().sort().join(','); }
+
+    function renderQuestion(index) {
+        if (!questions.length) return;
+        currentIndex = index;
+        const q = questions[currentIndex];
+        const qid = qKey(q);
+        if (qTimer) qTimer.switchTo(qid);
+
+        document.getElementById('qIndexText').innerText = `第 ${currentIndex + 1} / ${questions.length} 题（第${q.num === undefined ? '' : q.num}题）`;
+        const typeTag = document.getElementById('qTypeTag');
+        if (isScene(q)) {
+            typeTag.innerText = '情境题·不定项';
+            typeTag.className = 'q-tag scene';
+        } else if (isPureMulti(q)) {
+            typeTag.innerText = '多选题';
+            typeTag.className = 'q-tag multi';
+        } else {
+            typeTag.innerText = '单选题';
+            typeTag.className = 'q-tag';
+        }
+
+        const ansTag = document.getElementById('qAnsTag');
+        const examHiding = (mode === 'exam' && !isExamFinished);
+        ansTag.innerText = q.hasAnswer ? (q.answerNote ? '原书批注：' + q.answerNote : '') : (q.answerNote ? '答案待补（原书：' + q.answerNote + '）' : '答案待补（原书未给答案）');
+        ansTag.className = 'q-tag noans';
+        ansTag.style.display = (!examHiding && (q.answerNote || !q.hasAnswer)) ? 'inline-block' : 'none';
+
+        const matBox = document.getElementById('qMaterial');
+        if (q.material) {
+            matBox.style.display = 'block';
+            matBox.innerText = '【情境材料】' + q.material;
+        } else {
+            matBox.style.display = 'none';
+            matBox.innerText = '';
+        }
+
+        const figBox = document.getElementById('qFigs');
+        const contentEl = document.getElementById('qContent');
+        // 情境题材料自带图表时放在材料与题干之间；无情境材料时放在题干下方、选项上方，符合"见下表/下图"阅读顺序
+        if (q.material) {
+            matBox.parentNode.insertBefore(figBox, contentEl);
+        } else {
+            contentEl.parentNode.insertBefore(figBox, document.getElementById('optionsList'));
+        }
+        figBox.innerHTML = '';
+        const figs = q.figures || [];
+        if (figs.length) {
+            figBox.style.display = 'flex';
+            figs.forEach((f, i) => {
+                const wrap = document.createElement('div');
+                const label = (f.kind && f.kind.indexOf('表') >= 0) ? '表格' : '插图';
+                const img = document.createElement('img');
+                img.src = f.src; img.alt = '试题' + label + (i + 1); img.loading = 'lazy';
+                img.onclick = () => openFigLightbox(f.src);
+                const cap = document.createElement('div'); cap.className = 'fig-cap';
+                cap.innerText = label + (figs.length > 1 ? (i + 1) : '') + '（原书扫描，点击放大）';
+                wrap.appendChild(img); wrap.appendChild(cap);
+                figBox.appendChild(wrap);
+            });
+        } else {
+            figBox.style.display = 'none';
+        }
+
+        if (window.ExamAssist) {
+            ExamAssist.renderPlainStem(contentEl, q.content || '', negHighlightEnabled);
+        } else {
+            contentEl.innerText = q.content || '';
+        }
+
+        const picked = userAnswers[currentIndex] || [];
+        const correct = getCorrect(q);
+        const judged = mode === 'exam'
+            ? isExamFinished
+            : (needsConfirm(q) ? isSubmittedQuestion(q) : picked.length > 0);
+        const show = q.hasAnswer && (mode === 'exam' && !isExamFinished ? false : (isRevealedQuestion(q) || judged || isExamFinished));
+
+        const confirmBtn = document.getElementById('confirmBtn');
+        confirmBtn.style.display = (mode === 'practice' && needsConfirm(q) && q.hasAnswer
+            && !isSubmittedQuestion(q) && picked.length > 0) ? 'inline-block' : 'none';
+
+        const list = document.getElementById('optionsList');
+        list.innerHTML = '';
+        const options = (q.accessories && q.accessories[0] && q.accessories[0].options) || [];
+        options.forEach((opt, i) => {
+            const item = document.createElement('button');
+            item.type = 'button'; item.className = 'option-item';
+            const selected = picked.indexOf(i) >= 0;
+            if (selected) item.classList.add('selected');
+            if (show && correct) {
+                if (correct.indexOf(i) >= 0) item.classList.add('correct');
+                else if (selected) item.classList.add('wrong');
+            }
+            const p = document.createElement('div'); p.className = 'option-prefix'; p.textContent = LETTERS[i] || (i + 1);
+            const c = document.createElement('div'); c.innerText = opt;
+            item.appendChild(p); item.appendChild(c);
+            item.onclick = () => selectOption(i);
+
+            if (elimStore && window.ExamAssist) {
+                ExamAssist.enhanceOptionItem(item, c, {
+                    eliminated: elimStore.isEliminated(qid, i),
+                    locked: Boolean(show || isExamFinished),
+                    onToggleEliminate: () => {
+                        const nowElim = elimStore.toggle(qid, i);
+                        if (nowElim && selected && !isExamFinished) {
+                            const nextArr = (userAnswers[currentIndex] || []).filter(x => x !== i);
+                            userAnswers[currentIndex] = nextArr;
+                            if (needsConfirm(q)) delete submitted[qid];
+                            persistProgress();
+                        }
+                        renderQuestion(currentIndex);
+                    }
+                });
+            }
+            list.appendChild(item);
+        });
+
+        const fb = document.getElementById('answerFeedback');
+        fb.style.display = 'none'; fb.className = 'answer-feedback'; fb.innerText = '';
+        if (q.hasAnswer && show && (picked.length > 0 || isRevealedQuestion(q))) {
+            fb.style.display = 'block';
+            const ok = picked.length > 0 && isSame(picked, correct);
+            fb.classList.add(ok ? 'correct' : 'wrong');
+            const myStr = picked.length > 0 ? picked.slice().sort().map(i => LETTERS[i]).join('') : '未作答';
+            fb.innerText = ok
+                ? `✓ 回答正确（答案：${correct.map(i => LETTERS[i]).join('')}）`
+                : `✗ ${picked.length > 0 ? '回答错误' : '已查看答案'}　我的选择：${myStr}　正确答案：${correct.map(i => LETTERS[i]).join('')}`;
+        } else if (!q.hasAnswer && isRevealedQuestion(q) && !(mode === 'exam' && !isExamFinished)) {
+            fb.style.display = 'block'; fb.classList.add('unavailable');
+            fb.innerText = '本题答案原书标注为「' + (q.answerNote || '无答案') + '」，暂无法判定。可点击下方 AI 讲题辅助推演。';
+        }
+
+        loadAndRenderKnowledge(q);
+        renderNote();
+        renderCardGrid();
+    }
+
+    function selectOption(i) {
+        if (isExamFinished || isPaused) return;
+        const q = questions[currentIndex];
+        const qid = qKey(q);
+        if (elimStore && elimStore.isEliminated(qid, i)) {
+            elimStore.clearOption(qid, i);
+        }
+        let arr = (userAnswers[currentIndex] || []).slice();
+        if (needsConfirm(q)) {
+            const pos = arr.indexOf(i);
+            if (pos >= 0) arr.splice(pos, 1); else arr.push(i);
+        } else {
+            arr = [i];
+        }
+        userAnswers[currentIndex] = arr;
+        if (needsConfirm(q) && submitted[qid]) delete submitted[qid];
+        renderQuestion(currentIndex);
+        persistProgress();
+    }
+
+    function confirmAnswer() {
+        if (isExamFinished || isPaused) return;
+        const q = questions[currentIndex];
+        const picked = userAnswers[currentIndex] || [];
+        if (!q || picked.length === 0) return;
+        submitted[qKey(q)] = true;
+        renderQuestion(currentIndex);
+        persistProgress();
+    }
+
+    function showAnswer() {
+        if (isPaused) return;
+        if (mode === 'exam' && !isExamFinished) return;
+        const q = questions[currentIndex];
+        if (!q) return;
+        revealed[qKey(q)] = true;
+        renderQuestion(currentIndex);
+        persistProgress();
+    }
+
+    function openFigLightbox(src) {
+        document.getElementById('figLightboxImg').src = src;
+        document.getElementById('figLightbox').style.display = 'flex';
+    }
+
+    function stepQuestion(delta) {
+        if (isPaused || !questions.length) return;
+        if (wrongOnly) {
+            const list = wrongIdxList();
+            if (list.length === 0) return;
+            let pos = list.indexOf(currentIndex);
+            if (pos < 0) pos = 0;
+            const next = Math.min(list.length - 1, Math.max(0, pos + delta));
+            renderQuestion(list[next]);
+        } else {
+            const next = currentIndex + delta;
+            if (next >= 0 && next < questions.length) renderQuestion(next);
+        }
+        persistProgress();
+    }
+    function prevQuestion() { stepQuestion(-1); }
+    function nextQuestion() { stepQuestion(1); }
+
+    function finishExam() {
+        if (isPaused) togglePause();
+        if (!isExamFinished && Object.keys(userAnswers).filter(k => (userAnswers[k] || []).length > 0).length < questions.length) {
+            if (!confirm('还有题目未作答，确定交卷吗？')) return;
+        }
+        clearInterval(timer);
+        if (qTimer) qTimer.stop();
+        isExamFinished = true;
+        document.getElementById('pauseBtn').style.display = 'none';
+        document.getElementById('showAnswerBtn').style.display = 'inline-block';
+        document.getElementById('sideFinishBtn').style.display = 'none';
+        document.getElementById('submitExamBtn').style.display = 'none';
+
+        const stats = {
+            single: { total: 0, right: 0, weight: 0.8 },
+            multi: { total: 0, right: 0, weight: 1.2 },
+            scene: { total: 0, right: 0, weight: 1.2 }
+        };
+        let right = 0, judged = 0, earnedWeight = 0, fullWeight = 0;
+
+        questions.forEach((q, idx) => {
+            const c = getCorrect(q);
+            if (!c) return;
+            judged++;
+            const ok = isSame(userAnswers[idx] || [], c);
+            const bucket = isScene(q) ? stats.scene : (isPureMulti(q) ? stats.multi : stats.single);
+            bucket.total++;
+            fullWeight += bucket.weight;
+            if (ok) {
+                right++;
+                bucket.right++;
+                earnedWeight += bucket.weight;
+            }
+        });
+
+        const simScore = fullWeight > 0 ? (earnedWeight / fullWeight * 100).toFixed(1) : '0.0';
+        const rate = judged > 0 ? Math.round(right / judged * 100) : 0;
+        document.getElementById('resultScore').innerText = `${simScore} 分`;
+
+        const bdEl = document.getElementById('resultBreakdown');
+        bdEl.innerHTML = [
+            `<div class="breakdown-cell">单选题<b>${stats.single.right} / ${stats.single.total}</b></div>`,
+            `<div class="breakdown-cell">多选题<b>${stats.multi.right} / ${stats.multi.total}</b></div>`,
+            `<div class="breakdown-cell">情境不定项<b>${stats.scene.right} / ${stats.scene.total}</b></div>`
+        ].join('');
+
+        document.getElementById('resultStats').innerText =
+            `综合正确率 ${rate}%（可判题 ${judged} 题，答对 ${right} 题；多选与情境题全对得分、错选漏选不得分）。耗时 ${document.getElementById('timerBadge').innerText}`;
+        document.getElementById('resultModal').style.display = 'flex';
+        document.getElementById('wrongOnlyBtn').style.display = wrongIdxList().length > 0 ? 'inline' : 'none';
+        renderQuestion(currentIndex);
+        persistProgress(true);
+    }
+    function closeModal() { document.getElementById('resultModal').style.display = 'none'; }
+
+    function changeModule() {
+        flushProgressBeacon();
+        location.href = '/practice/gongzhuan?moduleId=' + encodeURIComponent(document.getElementById('moduleSelect').value) + '&mode=' + mode;
+    }
+
+    window.addEventListener('keydown', (e) => {
+        const tag = (document.activeElement && document.activeElement.tagName) || '';
+        if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return;
+        if (isPaused) return;
+        const key = e.key.toUpperCase();
+        if (key in { A:0, B:1, C:2, D:3 }) {
+            const idx = { A:0, B:1, C:2, D:3 }[key];
+            const opts = (questions[currentIndex] && questions[currentIndex].accessories[0].options) || [];
+            if (idx < opts.length) selectOption(idx);
+        } else if (e.key === 'Enter') {
+            const confirmBtn = document.getElementById('confirmBtn');
+            if (confirmBtn && confirmBtn.style.display !== 'none') {
+                e.preventDefault();
+                confirmAnswer();
+            }
+        } else if (e.key === 'ArrowLeft') prevQuestion();
+        else if (e.key === 'ArrowRight') nextQuestion();
+    });
+
+    document.getElementById('noteInput').addEventListener('input', scheduleNoteSave);
+    document.getElementById('noteInput').addEventListener('blur', () => { if (noteTimer) { clearTimeout(noteTimer); noteTimer = null; saveNoteNow(); } });
+    // 进度在每次作答/切题/确认时已由 persistProgress 实时保存，
+    // 不再在 beforeunload 用 sendBeacon 覆盖——异步 beacon 曾导致旧状态抹掉已做答案。
+    // 笔记仍需在卸载时补发（输入是防抖保存的）。
+    window.addEventListener('beforeunload', () => {
+        try {
+            const id = currentNoteId();
+            const box = document.getElementById('noteBox');
+            if (id && box.style.display !== 'none') {
+                navigator.sendBeacon('/api/gongzhuan/note/' + encodeURIComponent(id),
+                    new Blob([JSON.stringify({ text: document.getElementById('noteInput').value })], { type: 'application/json' }));
+            }
+        } catch (e) {}
+    });
+
+    init();
+</script>
+</body>
+</html>

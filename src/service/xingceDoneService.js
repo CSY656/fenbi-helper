@@ -36,6 +36,12 @@ function addDoneIds(ids) {
     return done.size;
 }
 
+function clearDoneIds() {
+    ensureDirForFile(getDoneFile());
+    fs.writeFileSync(getDoneFile(), '[]', 'utf-8');
+    return 0;
+}
+
 function filterUndone(questions, doneIds) {
     const done = doneIds || loadDoneIds();
     return (Array.isArray(questions) ? questions : []).filter(q => !done.has(String(q && q.id)));
@@ -44,5 +50,6 @@ function filterUndone(questions, doneIds) {
 module.exports = {
     loadDoneIds,
     addDoneIds,
+    clearDoneIds,
     filterUndone
 };

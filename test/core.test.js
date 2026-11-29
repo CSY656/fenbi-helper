@@ -610,3 +610,307 @@ test('fetchShenlunLabels/LabelPapers 无 Cookie 时抛错而不返回假数据',
     await assert.rejects(() => practiceService.fetchShenlunLabels(''));
     await assert.rejects(() => practiceService.fetchShenlunLabelPapers(101, ''));
 });
+
+// ==================== 公安专业：做题进度与错题笔记 ====================
+function withTempDataDir(fn) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gz-progress-'));
+    const prev = process.env.FENBI_DATA_DIR;
+    process.env.FENBI_DATA_DIR = dir;
+    const svcPath = require.resolve('../src/service/gongzhuanProgressService');
+    delete require.cache[svcPath];
+    const svc = require('../src/service/gongzhuanProgressService');
+    try {
+        return fn(svc, dir);
+    } finally {
+        if (prev === undefined) delete process.env.FENBI_DATA_DIR; else process.env.FENBI_DATA_DIR = prev;
+        delete require.cache[svcPath];
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+}
+
+test('公安专业进度按模块+模式分桶保存，切换后互不覆盖', () => {
+    withTempDataDir((svc) => {
+        svc.saveProgress(1, 'practice', { answers: { 200001: [0], 200002: [1, 2] }, secondsElapsed: 30, currentIndex: 1 });
+        svc.saveProgress(2, 'practice', { answers: { 200097: [3] } });
+        svc.saveProgress(1, 'exam', { answers: { 200001: [2] }, examFinished: true, secondsElapsed: 120 });
+
+        const p1 = svc.getProgress(1, 'practice');
+        assert.deepEqual(p1.answers, { 200001: [0], 200002: [1, 2] });
+        assert.equal(p1.secondsElapsed, 30);
+        assert.equal(p1.currentIndex, 1);
+        assert.equal(p1.examFinished, false);
+
+        // 切到别的模块再切回来，原记录仍在
+        assert.deepEqual(svc.getProgress(2, 'practice').answers, { 200097: [3] });
+        assert.deepEqual(svc.getProgress(1, 'practice').answers, { 200001: [0], 200002: [1, 2] });
+        // 同模块不同模式互不干扰
+        assert.deepEqual(svc.getProgress(1, 'exam').answers, { 200001: [2] });
+        assert.equal(svc.getProgress(1, 'exam').examFinished, true);
+    });
+});
+
+test('公安专业进度裁剪非法输入并支持清空', () => {
+    withTempDataDir((svc) => {
+        const r = svc.saveProgress(3, 'practice', {
+            answers: { 200192: [0, 0, 9, -1, 'x', 2], 'bad id!': [1], 200193: [] },
+            submitted: [1, 1, -5, 'a', 3],
+            secondsElapsed: -10,
+            currentIndex: 99999
+        });
+        assert.equal(r.success, true);
+        const p = svc.getProgress(3, 'practice');
+        assert.deepEqual(p.answers, { 200192: [0, 2] }, '应去重、剔除越界与非数字，空作答不记录');
+        assert.deepEqual(p.submitted, [1, 3]);
+        assert.equal(p.secondsElapsed, 0);
+        assert.ok(p.currentIndex <= 500);
+        assert.equal(svc.saveProgress('', 'practice', {}).success, false);
+        assert.equal(svc.clearProgress(3, 'practice').success, true);
+        assert.deepEqual(svc.getProgress(3, 'practice').answers, {});
+    });
+});
+
+test('公安专业笔记可保存/更新/删除，且与做题进度独立', () => {
+    withTempDataDir((svc) => {
+        svc.saveProgress(1, 'exam', { answers: { 200001: [0] }, examFinished: true });
+        assert.equal(svc.saveNote(200001, '错因：混淆了传唤与拘传').success, true);
+        assert.equal(svc.getNotes()['200001'].text, '错因：混淆了传唤与拘传');
+        svc.saveNote(200001, '补充：时限12小时');
+        assert.equal(svc.getNotes()['200001'].text, '补充：时限12小时');
+        // 清空进度不应删除笔记
+        svc.clearProgress(1, 'exam');
+        assert.ok(svc.getNotes()['200001'], '清空作答记录后笔记应保留');
+        // 空文本即删除
+        assert.equal(svc.saveNote(200001, '   ').deleted, true);
+        assert.equal(svc.getNotes()['200001'], undefined);
+        assert.equal(svc.saveNote('bad id!', 'x').success, false);
+        // 超长文本被截断而非报错
+        const long = 'a'.repeat(6000);
+        assert.equal(svc.saveNote(200002, long).success, true);
+        assert.equal(svc.getNotes()['200002'].text.length, 5000);
+    });
+});
+
+test('公安专业题库表格均已转为图片且无残留分隔符或串题材料', () => {
+    const bank = JSON.parse(fs.readFileSync(path.join(__dirname, '../data/gongzhuan_questions.json'), 'utf-8'));
+    const byId = new Map(bank.questions.map(q => [q.id, q]));
+
+    for (const q of bank.questions) {
+        const txt = `${q.material || ''}\n${q.content || ''}`;
+        assert.equal(/[|｜\t]/.test(txt), false, `题目 ${q.id} 仍含纯文本表格分隔符`);
+        for (const fig of (q.figures || [])) {
+            const fp = path.join(__dirname, '../src/views/js', fig.src);
+            assert.equal(fs.existsSync(fp), true, `题目 ${q.id} 引用的图片不存在: ${fig.src}`);
+        }
+    }
+
+    // 回归：201022（2026多省联考第70题）应已改为原书表格图片且无纯文本表格
+    const q70 = byId.get(201022);
+    assert.ok(q70 && q70.figures && q70.figures.length === 1);
+    assert.equal(q70.figures[0].src, '/gz_figs/down13_p281_f1.jpg');
+    assert.ok(!q70.content.includes('人员姓名'));
+
+    // 回归：200943 应同时带表1和表2图片；串题材料 m06_M1/m09_M1/m10_M1 不应再泄漏
+    const q86 = byId.get(200943);
+    assert.equal(q86.figures.length, 2);
+    assert.equal(byId.get(200679).material, null);
+    assert.equal(byId.get(200772).material, null);
+});
+
+test('practice-gongzhuan.ejs 渲染含表格图片的题目不抛错', async () => {
+    const gongzhuanService = require('../src/service/gongzhuanService');
+    const mod13 = gongzhuanService.getQuestions({ moduleId: 13 });
+    const html = await ejs.renderFile(path.join(__dirname, '../src/views/practice-gongzhuan.ejs'), {
+        modules: gongzhuanService.getModules(),
+        currentModuleId: 13,
+        questions: mod13.questions,
+        total: mod13.total,
+        withAnswer: 100,
+        initialMode: 'practice',
+        savedProgress: {},
+        savedNotes: {}
+    });
+    assert.ok(html.includes('/gz_figs/down13_p281_f1.jpg'));
+    assert.ok(html.includes("contentEl.parentNode.insertBefore(figBox, document.getElementById('optionsList'))"));
+    assert.ok(html.includes('情境题·不定项'));
+    assert.ok(html.includes('/exam-assist.js'));
+});
+
+// ==================== P0 & P1(A/C/D) 新增能力回归测试 ====================
+
+test('sanitizeRichHtml 剥离脚本/内联事件/危险协议并保留正常排版与图片', () => {
+    const { sanitizeRichHtml } = require('../src/util/htmlSanitizer');
+    const dirty = '<p>题干<img src="https://img.test/a.png" onerror="alert(1)"></p><script>evil()</script><a href="javascript:alert(2)">链接</a>';
+    const clean = sanitizeRichHtml(dirty);
+    assert.equal(clean.includes('<script'), false);
+    assert.equal(clean.includes('onerror'), false);
+    assert.equal(clean.includes('javascript:'), false);
+    assert.equal(clean.includes('<img src="https://img.test/a.png">'), true);
+});
+
+test('validateBaseUrl 拦截非法协议与云元数据地址 SSRF', () => {
+    const aiSvc = require('../src/service/aiScoreService');
+    assert.equal(aiSvc.validateBaseUrl('https://api.deepseek.com/'), 'https://api.deepseek.com');
+    assert.equal(aiSvc.validateBaseUrl('http://localhost:11434/v1/'), 'http://localhost:11434/v1');
+    assert.throws(() => aiSvc.validateBaseUrl('file:///etc/passwd'), /仅支持 http 或 https/);
+    assert.throws(() => aiSvc.validateBaseUrl('http://169.254.169.254/latest/meta-data'), /受限元数据/);
+    assert.throws(() => aiSvc.validateBaseUrl('http://0.0.0.0:8080/v1'), /受限元数据|未指定/);
+});
+
+test('公安专业题库无重复前置题号与尾缀题型泄露，且情境题统计准确', () => {
+    const gzSvc = require('../src/service/gongzhuanService');
+    gzSvc.reloadBank();
+    const stats = gzSvc.getStats();
+    assert.equal(stats.total, stats.single + stats.multi + stats.scene);
+    assert.ok(stats.scene >= 300, '应准确识别上册与下册第71题后的情境不定项题');
+
+    const bank = JSON.parse(fs.readFileSync(path.join(__dirname, '../data/gongzhuan_questions.json'), 'utf-8'));
+    for (const q of bank.questions) {
+        const c = q.content || '';
+        if (q.num !== undefined && q.num !== null) {
+            const dupRe = new RegExp('^\\s*' + String(q.num) + '[\\.、．]\\s*');
+            assert.equal(dupRe.test(c), false, `题目 ${q.id} 仍含重复题号前缀: ${c.slice(0, 20)}`);
+        }
+        assert.equal(/[（(]\s*(?:单选|多选|不定项|单选题|多选题|不定项选择题)\s*[）)]\s*$/.test(c), false, `题目 ${q.id} 仍含尾缀题型标签`);
+    }
+});
+
+test('公安专业进度支持按题目 ID (q:xxx) 存储 submitted 与 revealed 并兼容旧下标', () => {
+    withTempDataDir((svc) => {
+        const res = svc.saveProgress(13, 'practice', {
+            answers: { 201022: [0, 2] },
+            submitted: ['q:201022', 'q:201022', 2, -1, 'bad!'],
+            revealed: ['q:201023', 0]
+        });
+        assert.equal(res.success, true);
+        const p = svc.getProgress(13, 'practice');
+        assert.deepEqual(p.submitted, ['q:201022', 2]);
+        assert.deepEqual(p.revealed, ['q:201023', 0]);
+    });
+});
+
+test('公专考点检索引擎命中《公专考点提炼.md》、触发2026新法预警并支持AI讲题缓存与降级', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gz-kp-'));
+    const prevDir = process.env.FENBI_DATA_DIR;
+    process.env.FENBI_DATA_DIR = dir;
+    const kpPath = require.resolve('../src/service/gongzhuanKnowledgeService');
+    const aiPath = require.resolve('../src/service/aiScoreService');
+    delete require.cache[kpPath];
+    delete require.cache[aiPath];
+    const aiSvc = require('../src/service/aiScoreService');
+    const kpSvc = require('../src/service/gongzhuanKnowledgeService');
+
+    const sampleQ = {
+        id: 990001,
+        moduleId: 5,
+        num: 12,
+        qtype: 'single',
+        hasAnswer: true,
+        source: '2024年联考真题',
+        content: '某公安派出所对违反治安管理的张某当场处罚，关于派出所罚款权限与当场收缴数额，下列说法不正确的是：',
+        accessories: [{ options: ['派出所可处500元以下罚款', '当场处罚罚款200元以下', '当场收缴50元以下', '不执行行政拘留'] }],
+        correctAnswer: { choice: 0 }
+    };
+
+    try {
+        const chunks = kpSvc.loadKnowledgeChunks();
+        assert.ok(chunks.length > 80, '应解析出丰富的《公专考点提炼》章节块');
+
+        const lookup = kpSvc.lookupQuestionKnowledge(sampleQ, 3);
+        assert.ok(lookup.cards.length > 0, '应检索到关联考点卡片');
+        const alertIds = lookup.newLawAlerts.map(a => a.id);
+        assert.ok(alertIds.includes('zacf_police_station_fine'), '应触发派出所罚款500→1000元新法预警');
+        assert.ok(alertIds.includes('zacf_spot_penalty'), '应触发当场处罚200→500元新法预警');
+        assert.ok(alertIds.includes('zacf_spot_collect'), '应触发当场收缴50→200元新法预警');
+        assert.ok(lookup.newLawAlerts[0].legacyWarning, '2026年前旧真题应附带新旧法作答提示');
+
+        // 未配置 API Key 时走本地考点引擎精析
+        const offlineRes = await kpSvc.explainQuestionWithAI(sampleQ);
+        assert.equal(offlineRes.engine, 'knowledge_base');
+        assert.ok(offlineRes.explanation.includes('2026 新法变动重点核对'));
+
+        // 配置 API Key 并模拟外部 LLM 返回后，应写入缓存并在二次请求时直接命中缓存
+        aiSvc.saveAIConfig({ baseURL: 'https://api.deepseek.com', apiKey: 'sk-test1234567890', model: 'deepseek-chat' });
+        const origFetch = global.fetch;
+        let fetchCalls = 0;
+        global.fetch = async () => {
+            fetchCalls++;
+            return {
+                ok: true,
+                json: async () => ({ choices: [{ message: { content: '【核心考点】治安当场处罚新法解析' } }] })
+            };
+        };
+        try {
+            const llmRes1 = await kpSvc.explainQuestionWithAI(sampleQ);
+            assert.equal(llmRes1.engine, 'llm');
+            assert.equal(llmRes1.cached, false);
+            assert.equal(fetchCalls, 1);
+
+            const llmRes2 = await kpSvc.explainQuestionWithAI(sampleQ);
+            assert.equal(llmRes2.engine, 'llm');
+            assert.equal(llmRes2.cached, true);
+            assert.equal(fetchCalls, 1, '二次调用应命中本地持久化缓存，不再发起网络请求');
+        } finally {
+            global.fetch = origFetch;
+        }
+    } finally {
+        if (prevDir === undefined) delete process.env.FENBI_DATA_DIR; else process.env.FENBI_DATA_DIR = prevDir;
+        delete require.cache[kpPath];
+        delete require.cache[aiPath];
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('行测支持多选答案归一化、清空已做去重，且新改版视图离线渲染无 eval 与外部 CDN', async () => {
+    // 1. 多选答案归一化
+    const multiAns = practiceService.normalizeCorrectAnswer({ correctAnswer: { choices: [2, 0, 2, 9] } }, 4);
+    assert.deepEqual(multiAns, { choice: 0, choices: [0, 2] });
+    const singleAns = practiceService.normalizeCorrectAnswer({ correctAnswer: { choices: [3] } }, 4);
+    assert.deepEqual(singleAns, { choice: 3 });
+
+    // 2. 清空行测已做去重
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xc-done-clear-'));
+    const prev = process.env.FENBI_DATA_DIR;
+    process.env.FENBI_DATA_DIR = dir;
+    const donePath = require.resolve('../src/service/xingceDoneService');
+    delete require.cache[donePath];
+    const doneSvc = require('../src/service/xingceDoneService');
+    try {
+        doneSvc.addDoneIds([1001, 1002]);
+        assert.equal(doneSvc.loadDoneIds().size, 2);
+        doneSvc.clearDoneIds();
+        assert.equal(doneSvc.loadDoneIds().size, 0);
+    } finally {
+        if (prev === undefined) delete process.env.FENBI_DATA_DIR; else process.env.FENBI_DATA_DIR = prev;
+        delete require.cache[donePath];
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+
+    // 3. 视图渲染校验：行测二级考点 optgroup、分类看板无外部 CDN、速算特训无 eval、申论支持历史回显
+    const xcHtml = await ejs.renderFile(path.join(__dirname, '../src/views/practice-xingce.ejs'), {
+        modules: [{ id: 2, name: '判断推理', children: [{ id: 21, name: '图形推理' }] }],
+        currentModuleId: 21,
+        currentBatch: 0,
+        currentCount: 30,
+        questions: []
+    });
+    assert.ok(xcHtml.includes('<optgroup label="判断推理">'));
+    assert.ok(xcHtml.includes('└ 图形推理'));
+    assert.ok(xcHtml.includes('/exam-assist.js'));
+
+    const moment = require('moment');
+    const dashHtml = await ejs.renderFile(path.join(__dirname, '../src/views/history-category-complex.ejs'), {
+        groupItems: [],
+        exerciseHeatMapData: {},
+        exerciseHistory: [],
+        cleanTitle: s => s,
+        moment
+    });
+    assert.equal(dashHtml.includes('cdn.jsdelivr.net'), false, '分类看板不应依赖外部 CDN');
+    assert.ok(dashHtml.includes('renderOfflineHeatMap'));
+    assert.ok(dashHtml.includes('/practice/gongzhuan'), '统一导航栏应包含公安专业入口');
+
+    const calcHtml = await ejs.renderFile(path.join(__dirname, '../src/views/calc.ejs'), {});
+    assert.equal(calcHtml.includes('eval('), false, '速算工具不应再包含 eval');
+    assert.ok(calcHtml.includes('百化分互转'));
+    assert.ok(calcHtml.includes('三位截位直除'));
+});

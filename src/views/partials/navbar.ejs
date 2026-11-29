@@ -1,0 +1,74 @@
+<%
+    const cur = typeof activePage !== 'undefined' ? activePage : '';
+    const brand = typeof brandText !== 'undefined' && brandText ? brandText : '粉笔公考刷题助手';
+    const navItems = [
+        { key: 'gongzhuan', label: '公安专业', href: '/practice/gongzhuan' },
+        { key: 'xingce', label: '行测刷题', href: '/practice/xingce' },
+        { key: 'essay', label: '申论 AI 批改', href: '/practice/essay' },
+        { key: 'dashboard', label: '分类看板', href: '/history-category-complex' },
+        { key: 'history', label: '列表视图', href: '/history' },
+        { key: 'search', label: '搜索习题', href: '/search' },
+        { key: 'calc', label: '速算特训', href: '/calc' },
+        { key: 'setup', label: '账号 / 模型配置', href: '/setup' }
+    ];
+%>
+<style>
+    .agy-nav-bar {
+        background: #fff;
+        padding: 12px 24px;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 10px;
+        position: sticky;
+        top: 0;
+        z-index: 150;
+    }
+    .agy-nav-brand {
+        font-size: 17px;
+        font-weight: 600;
+        color: #1890ff;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        white-space: nowrap;
+    }
+    .agy-nav-links {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+    .agy-nav-btn {
+        text-decoration: none;
+        color: #555;
+        font-size: 13.5px;
+        border: 1px solid #d9d9d9;
+        padding: 5px 12px;
+        background: #fff;
+        border-radius: 4px;
+        transition: all 0.2s;
+        white-space: nowrap;
+        flex-shrink: 0;
+        line-height: 1.4;
+    }
+    .agy-nav-btn:hover {
+        color: #1890ff;
+        border-color: #1890ff;
+        background-color: #e6f7ff;
+    }
+    .agy-nav-btn.active {
+        color: #fff;
+        background-color: #1890ff;
+        border-color: #1890ff;
+    }
+</style>
+<div class="agy-nav-bar">
+    <div class="agy-nav-brand"><span><%= brand %></span></div>
+    <div class="agy-nav-links">
+        <% for (const item of navItems) { %>
+            <a href="<%= item.href %>" class="agy-nav-btn <%= cur === item.key ? 'active' : '' %>"><%= item.label %></a>
+        <% } %>
+    </div>
+</div>

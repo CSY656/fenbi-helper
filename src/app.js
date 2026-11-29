@@ -28,6 +28,9 @@ const loginService = require('./service/loginService');
 const practiceService = require('./service/practiceService');
 const aiScoreService = require('./service/aiScoreService');
 const xingceDoneService = require('./service/xingceDoneService');
+const gongzhuanService = require('./service/gongzhuanService');
+const gongzhuanProgressService = require('./service/gongzhuanProgressService');
+const gongzhuanKnowledgeService = require('./service/gongzhuanKnowledgeService');
 
 // 全局内存缓存的粉笔 Cookie，优先从持久化会话恢复，避免服务重启掉登录态
 const persistedSession = loginService.loadSession();
@@ -66,8 +69,9 @@ app.use(async (ctx, next) => {
                     <h2 style="color: #ff4d4f; margin-top: 0;">出错了</h2>
                     <p style="color: #666; font-size: 14px; line-height: 1.6;">${escapeHtml(err.message || '请求处理时发生错误')}</p>
                     <div style="margin-top: 25px;">
-                        <a href="/history-category-complex" style="text-decoration: none; background: #1890ff; color: #fff; padding: 8px 18px; border-radius: 4px; font-size: 14px; margin-right: 10px;">返回首页</a>
-                        <a href="/setup" style="text-decoration: none; background: #f0f0f0; color: #333; padding: 8px 18px; border-radius: 4px; font-size: 14px;">重新配置 Cookie</a>
+                        <a href="/practice/gongzhuan" style="text-decoration: none; background: #1890ff; color: #fff; padding: 8px 16px; border-radius: 4px; font-size: 14px; margin-right: 8px;">公安专业刷题</a>
+                        <a href="/history-category-complex" style="text-decoration: none; background: #52c41a; color: #fff; padding: 8px 16px; border-radius: 4px; font-size: 14px; margin-right: 8px;">分类看板</a>
+                        <a href="/setup" style="text-decoration: none; background: #f0f0f0; color: #333; padding: 8px 16px; border-radius: 4px; font-size: 14px;">配置中心</a>
                     </div>
                 </div>
             </body>
@@ -245,20 +249,116 @@ router.post('/api/login', async ctx => {
 
 // ======================== 新增：在线刷题路由 ========================
 
+// 公安专业刷题页面（小题狂刷题库，本地离线，不依赖粉笔 Cookie）
+router.get('/practice/gongzhuan', async ctx => {
+    const modules = gongzhuanService.getModules();
+    const moduleId = ctx.query.moduleId || (modules[0] && modules[0].id) || 1;
+    const currentMod = modules.find(m => String(m.id) === String(moduleId)) || modules[0];
+    const result = gongzhuanService.getQuestions({ moduleId: currentMod.id, count: 0, batch: 0 });
+    const stats = gongzhuanService.getStats();
+    const mode = gongzhuanProgressService.resolveMode(currentMod.id, ctx.query.mode);
+    await ctx.render('practice-gongzhuan', {
+        modules,
+        currentModuleId: currentMod.id,
+        questions: result.questions,
+        total: stats.total,
+        withAnswer: stats.withAnswer,
+        sceneCount: stats.scene,
+        initialMode: mode,
+        savedProgress: gongzhuanProgressService.getProgress(currentMod.id, mode),
+        savedNotes: gongzhuanProgressService.getNotes()
+    });
+});
+
+// 公安专业：检索单题关联《公专考点提炼.md》卡片与 2026 新法变动提示
+router.get('/api/gongzhuan/knowledge/:questionId', async ctx => {
+    const q = gongzhuanService.getQuestionById(ctx.params.questionId);
+    if (!q) {
+        ctx.status = 404;
+        ctx.body = { code: 404, message: '未找到对应公专题目' };
+        return;
+    }
+    ctx.body = {
+        code: 200,
+        ...gongzhuanKnowledgeService.lookupQuestionKnowledge(q, 3)
+    };
+});
+
+// 公安专业：AI 深度讲题（结合本地讲义检索 + 2026 新法提示 + 结果落盘缓存）
+router.post('/api/gongzhuan/ai-explain/:questionId', async ctx => {
+    const q = gongzhuanService.getQuestionById(ctx.params.questionId);
+    if (!q) {
+        ctx.status = 404;
+        ctx.body = { code: 404, message: '未找到对应公专题目' };
+        return;
+    }
+    const body = ctx.request.body || {};
+    const result = await gongzhuanKnowledgeService.explainQuestionWithAI(q, { force: Boolean(body.force) });
+    ctx.body = {
+        code: 200,
+        ...result
+    };
+});
+
+// 公安专业：保存做题进度（按模块+模式分桶，切套卷/刷新后可恢复）
+router.post('/api/gongzhuan/progress', async ctx => {
+    const body = ctx.request.body || {};
+    const r = gongzhuanProgressService.saveProgress(body.moduleId, body.mode, body);
+    ctx.body = r;
+});
+
+// 公安专业：清空某模块某模式的做题进度（重新作答）
+router.post('/api/gongzhuan/progress/clear', async ctx => {
+    const body = ctx.request.body || {};
+    ctx.body = gongzhuanProgressService.clearProgress(body.moduleId, body.mode);
+});
+
+// 公安专业：保存/删除错题笔记（text 为空即删除）
+router.post('/api/gongzhuan/note/:questionId', async ctx => {
+    const body = ctx.request.body || {};
+    const r = gongzhuanProgressService.saveNote(ctx.params.questionId, body.text);
+    if (!r.success) ctx.status = 400;
+    ctx.body = r;
+});
+
 // 行测刷题页面
 router.get('/practice/xingce', async ctx => {
     let cookie = getEffectiveCookie(ctx);
     let modules = await practiceService.getXingceCategories(cookie);
     let moduleId = ctx.query.moduleId || (modules[0] && modules[0].id) || 1;
-    let currentMod = modules.find(m => String(m.id) === String(moduleId)) || modules[0];
-    let moduleName = currentMod ? currentMod.name : '';
+    let moduleName = '';
+    let isChildKeypoint = false;
+    for (const m of modules) {
+        if (String(m.id) === String(moduleId)) {
+            moduleName = m.name;
+            break;
+        }
+        const child = (m.children || []).find(c => String(c.id) === String(moduleId));
+        if (child) {
+            moduleName = `${m.name}-${child.name}`;
+            isChildKeypoint = true;
+            break;
+        }
+    }
+    if (!moduleName && modules[0]) moduleName = modules[0].name;
+
     let batch = Math.max(0, Number.parseInt(ctx.query.batch || '0', 10) || 0);
-    let result = await practiceService.getXingceQuestionsWithMeta({ moduleId, moduleName, batch }, cookie);
+    let count = Math.min(50, Math.max(5, Number.parseInt(ctx.query.count || '15', 10) || 15));
+    // 选中二级细分考点时直接按考点组卷（batch 至少按 1 走专项组卷接口，避免复用大类综合卷）
+    const effectiveBatch = (isChildKeypoint && cookie && batch === 0) ? 1 : batch;
+    let result = await practiceService.getXingceQuestionsWithMeta({ moduleId, moduleName, batch: effectiveBatch, count }, cookie);
     let questions = xingceDoneService.filterUndone(result.questions);
+    if (cookie && questions.length > 0) {
+        const collectedIds = await exerciseResult.getCollectsByIds(questions.map(q => q.id), cookie);
+        const collectedSet = new Set((collectedIds || []).map(String));
+        questions = questions.map(q => ({ ...q, collected: collectedSet.has(String(q.id)) }));
+    }
     await ctx.render('practice-xingce', {
         modules,
         currentModuleId: moduleId,
         currentBatch: batch,
+        currentCount: count,
+        hasCookie: Boolean(cookie),
         questions,
         sourceMode: result.sourceMode,
         sourceMessage: result.sourceMessage
@@ -342,8 +442,13 @@ router.get('/api/ai/config', async ctx => {
 // AI 模型配置保存
 router.post('/api/ai/config', async ctx => {
     let body = ctx.request.body || {};
-    let updated = aiScoreService.saveAIConfig(body);
-    ctx.body = { code: 200, message: '配置已保存', config: updated };
+    try {
+        let updated = aiScoreService.saveAIConfig(body);
+        ctx.body = { code: 200, message: '配置已保存', config: updated };
+    } catch (e) {
+        ctx.status = 400;
+        ctx.body = { code: 400, message: e.message || '配置参数不合法' };
+    }
 });
 
 // AI 模型连通性测试
@@ -487,6 +592,12 @@ router.post('/api/xingce/done', async ctx => {
     ctx.body = { success: true };
 });
 
+// 清空本地已做行测题去重记录（重新刷旧题时使用）
+router.post('/api/xingce/done/clear', async ctx => {
+    xingceDoneService.clearDoneIds();
+    ctx.body = { success: true };
+});
+
 // 获取视频解析
 router.get('/api/video/:questionId', requireCookieApi, async ctx => {
     let questionId = ctx.params.questionId;
@@ -542,6 +653,12 @@ app.use(async (ctx, next) => {
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => {
-    console.log(`[Fenbi Helper] 服务已启动: http://localhost:${PORT}`);
-});
+const HOST = process.env.HOST || '127.0.0.1';
+if (require.main === module) {
+    app.listen(PORT, HOST, () => {
+        const displayHost = HOST === '0.0.0.0' ? 'localhost' : HOST;
+        console.log(`[Fenbi Helper] 服务已启动: http://${displayHost}:${PORT}`);
+    });
+}
+
+module.exports = app;

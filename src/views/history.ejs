@@ -11,52 +11,13 @@
             background: #f5f7fa;
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
             margin: 0;
-            padding: 20px;
+            padding: 0;
             color: #333;
         }
-        .nav-bar {
-            background: #fff;
-            padding: 12px 20px;
-            border-radius: 8px;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.06);
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            flex-wrap: wrap;
-            gap: 10px;
-            max-width: 1120px;
-            margin: 0 auto 20px auto;
-        }
-        .nav-links {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 10px;
-        }
-        .nav-btn {
-            text-decoration: none;
-            color: #555;
-            font-size: 14px;
-            border: 1px solid #d9d9d9;
-            padding: 6px 14px;
-            background-color: #fff;
-            border-radius: 4px;
-            transition: all 0.2s;
-            white-space: nowrap;
-            flex-shrink: 0;
-        }
-        .nav-btn:hover {
-            color: #1890ff;
-            border-color: #1890ff;
-            background-color: #e6f7ff;
-        }
-        .nav-btn.active {
-            color: #fff;
-            background-color: #1890ff;
-            border-color: #1890ff;
-        }
         .main-container {
-            max-width: 800px;
-            margin: 0 auto;
+            max-width: 840px;
+            margin: 20px auto 32px;
+            padding: 0 20px;
         }
         .his-item {
             margin-bottom: 16px;
@@ -117,18 +78,7 @@
 </head>
 
 <body>
-<div class="nav-bar">
-    <div style="font-weight: 600; font-size: 17px; color: #1890ff; white-space: nowrap;">粉笔刷题 - 列表视图</div>
-    <div class="nav-links">
-        <a href="/history-category-complex" class="nav-btn">分类看板</a>
-        <a href="/history" class="nav-btn active">列表视图</a>
-        <a href="/practice/xingce" class="nav-btn">行测刷题</a>
-        <a href="/practice/essay" class="nav-btn">申论 AI 批改</a>
-        <a href="/search" target="_blank" class="nav-btn">搜索习题</a>
-        <a href="/calc" target="_blank" class="nav-btn">速算工具</a>
-        <a href="/setup" class="nav-btn">账号 / 模型配置</a>
-    </div>
-</div>
+<%- include('partials/navbar', { activePage: 'history', brandText: '粉笔刷题 - 列表视图' }) %>
 
 <div class="main-container">
     <% if (!exerciseHistory || exerciseHistory.length === 0) { %>

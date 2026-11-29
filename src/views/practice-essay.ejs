@@ -406,20 +406,7 @@
 </head>
 <body>
 
-<div class="nav-bar">
-    <div class="nav-brand">
-        <span>粉笔刷题 - 申论真题研习与 AI 智能批改</span>
-    </div>
-    <div class="nav-links">
-        <a href="/history-category-complex" class="nav-btn">分类看板</a>
-        <a href="/history" class="nav-btn">列表视图</a>
-        <a href="/practice/xingce" class="nav-btn">行测刷题</a>
-        <a href="/practice/essay" class="nav-btn active">申论 AI 批改</a>
-        <a href="/search" target="_blank" class="nav-btn">搜索习题</a>
-        <a href="/calc" target="_blank" class="nav-btn">速算工具</a>
-        <a href="/setup" class="nav-btn">账号 / 模型配置</a>
-    </div>
-</div>
+<%- include('partials/navbar', { activePage: 'essay', brandText: '粉笔刷题 - 申论真题研习与 AI 智能批改' }) %>
 
 <div class="sub-nav">
     <% const paperParam = (typeof activePaperId !== 'undefined' && activePaperId) ? `&paperId=${encodeURIComponent(activePaperId)}` : ''; %>
@@ -646,11 +633,15 @@
         });
     }
 
-    function goToQuestion(qid, paperId) {
+    function goToQuestion(qid, paperId, recordId) {
         const urlParams = new URLSearchParams(window.location.search);
         const type = urlParams.get('type') || 'all';
         const pid = paperId || urlParams.get('paperId');
-        window.location.href = `/practice/essay?type=${type}&qid=${encodeURIComponent(qid)}${pid ? `&paperId=${encodeURIComponent(pid)}` : ''}`;
+        let nextUrl = `/practice/essay?type=${type}&qid=${encodeURIComponent(qid)}${pid ? `&paperId=${encodeURIComponent(pid)}` : ''}`;
+        if (recordId) {
+            nextUrl += `&recordId=${encodeURIComponent(recordId)}`;
+        }
+        window.location.href = nextUrl;
     }
 
     function switchQuestion() {
@@ -999,22 +990,11 @@
                 card.appendChild(snippet);
 
                 card.onclick = () => {
-                    if (rec.questionId) {
-                        goToQuestion(rec.questionId, rec.paperId);
+                    if (rec.questionId && String(rec.questionId) !== String(currentQ.id)) {
+                        goToQuestion(rec.questionId, rec.paperId, rec.id);
                         return;
                     }
-                    if (rec.userAnswer) {
-                        editor.value = rec.userAnswer;
-                        updateWordCount();
-                    }
-                    if (rec.report) {
-                        renderReport(rec.report, {
-                            engine: rec.engine,
-                            modelUsed: rec.model,
-                            fallback: rec.fallback,
-                            fallbackReason: rec.fallbackReason
-                        });
-                    }
+                    applyHistoryRecord(rec);
                     closeEssayHistory();
                 };
                 body.appendChild(card);
@@ -1024,9 +1004,40 @@
         }
     }
 
+    function applyHistoryRecord(rec) {
+        if (!rec) return;
+        if (typeof rec.userAnswer === 'string') {
+            editor.value = rec.userAnswer;
+            updateWordCount();
+        }
+        if (rec.report) {
+            renderReport(rec.report, {
+                engine: rec.engine,
+                modelUsed: rec.model,
+                fallback: rec.fallback,
+                fallbackReason: rec.fallbackReason
+            });
+        }
+    }
+
     function closeEssayHistory() {
         document.getElementById('historyModal').style.display = 'none';
     }
+
+    // 跨题目跳转回显指定历史批改记录
+    (async function restoreRequestedHistoryRecord() {
+        const reqRecordId = new URLSearchParams(window.location.search).get('recordId');
+        if (!reqRecordId) return;
+        try {
+            const res = await fetch('/api/essay/history');
+            if (!res.ok) return;
+            const list = await res.json();
+            const matched = Array.isArray(list) && list.find(r => String(r.id) === String(reqRecordId));
+            if (matched) {
+                applyHistoryRecord(matched);
+            }
+        } catch (e) {}
+    })();
 </script>
 </body>
 </html>

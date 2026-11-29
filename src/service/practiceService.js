@@ -3,6 +3,7 @@
  */
 
 const { httpRequest } = require('../util/httpUtil');
+const { sanitizeRichHtml } = require('../util/htmlSanitizer');
 const xingceDoneService = require('./xingceDoneService');
 const _ = require('lodash');
 
@@ -367,7 +368,20 @@ function inferModuleMeta(moduleId, moduleName) {
 
 function normalizeCorrectAnswer(q, optionCount) {
     const answer = (q && q.correctAnswer) || {};
-    const rawChoice = Array.isArray(answer.choices) ? answer.choices[0] : answer.choice;
+    if (Array.isArray(answer.choices) && answer.choices.length > 0) {
+        const validChoices = answer.choices
+            .map(Number)
+            .filter(n => Number.isInteger(n) && n >= 0 && n < optionCount)
+            .filter((n, i, a) => a.indexOf(n) === i)
+            .sort((a, b) => a - b);
+        if (validChoices.length > 1) {
+            return { choice: validChoices[0], choices: validChoices };
+        }
+        if (validChoices.length === 1) {
+            return { choice: validChoices[0] };
+        }
+    }
+    const rawChoice = answer.choice;
     const choice = rawChoice !== '' && rawChoice !== null && rawChoice !== undefined
         ? Number(rawChoice)
         : -1;
@@ -378,8 +392,13 @@ function normalizeCorrectAnswer(q, optionCount) {
 
 function normalizeOnlineQuestion(q, idx, moduleId, moduleName) {
     if (!q || !q.id) return null;
-    const options = q.accessories && q.accessories[0] && q.accessories[0].options;
-    if (!Array.isArray(options) || options.length === 0) return null;
+    const rawOptions = q.accessories && q.accessories[0] && q.accessories[0].options;
+    if (!Array.isArray(rawOptions) || rawOptions.length === 0) return null;
+    const cleanOptions = rawOptions.map(opt => sanitizeRichHtml(String(opt || '')));
+    const cleanAccessories = q.accessories.map((acc, i) => (
+        i === 0 ? { ...acc, options: cleanOptions } : acc
+    ));
+    const rawMaterial = q.material ? (q.material.content || q.material) : null;
 
     return {
         id: q.id,
@@ -387,35 +406,41 @@ function normalizeOnlineQuestion(q, idx, moduleId, moduleName) {
         moduleId: moduleId || 1,
         moduleName: moduleName || q.source || '粉笔真题练习',
         source: q.source || '粉笔题库',
-        content: q.content || '',
-        material: q.material ? (q.material.content || q.material) : null,
-        accessories: q.accessories || [],
-        correctAnswer: normalizeCorrectAnswer(q, options.length),
+        content: sanitizeRichHtml(q.content || ''),
+        material: rawMaterial ? sanitizeRichHtml(String(rawMaterial)) : null,
+        accessories: cleanAccessories,
+        correctAnswer: normalizeCorrectAnswer(q, cleanOptions.length),
         difficulty: q.difficulty || 3,
-        solution: q.solution || '<p>暂无解析</p>',
+        solution: sanitizeRichHtml(q.solution || '<p>暂无解析</p>'),
         keypoints: (q.keypoints || []).map(k => (typeof k === 'string' ? { name: k } : k)),
         tags: (q.tags || []).map(t => (typeof t === 'string' ? { name: t } : t))
     };
 }
 
-async function fetchSolutionsByIds(qids, cookie, moduleId, moduleName) {
+async function fetchSolutionsByIds(qids, cookie, moduleId, moduleName, limit = 15) {
     if (!Array.isArray(qids) || qids.length === 0) return [];
-    const targetIds = qids.slice(0, 15);
-    const solRes = await httpRequest({
-        url: `https://tiku.fenbi.com/api/xingce/solutions?ids=${targetIds.join(',')}`,
+    const maxItems = Math.min(135, Math.max(1, Number.parseInt(limit, 10) || 15));
+    const targetIds = qids.slice(0, maxItems);
+    const chunks = [];
+    for (let i = 0; i < targetIds.length; i += 30) {
+        chunks.push(targetIds.slice(i, i + 30));
+    }
+    const chunkResults = await Promise.all(chunks.map(chunk => httpRequest({
+        url: `https://tiku.fenbi.com/api/xingce/solutions?ids=${chunk.join(',')}`,
         method: 'GET',
         json: true,
         headers: { ...headers, cookie },
-        timeout: 6000
-    });
-    if (!Array.isArray(solRes)) return [];
+        timeout: 7000
+    }).catch(() => [])));
+    const solRes = _.flatten(chunkResults.filter(Array.isArray));
+    if (solRes.length === 0) return [];
     return solRes
         .map((q, idx) => normalizeOnlineQuestion(q, idx, moduleId, moduleName))
         .filter(Boolean)
         .map((q, idx) => ({ ...q, idx: idx + 1 }));
 }
 
-async function loadExerciseQuestions(picked, catId, moduleName, cookie) {
+async function loadExerciseQuestions(picked, catId, moduleName, cookie, limit = 15) {
     const [exDetail, exReport] = await Promise.all([
         httpRequest({
             url: `https://tiku.fenbi.com/api/xingce/exercises/${picked.id}`,
@@ -443,12 +468,13 @@ async function loadExerciseQuestions(picked, catId, moduleName, cookie) {
     }
 
     if (qids.length === 0) return [];
-    return fetchSolutionsByIds(qids, cookie, catId, moduleName);
+    return fetchSolutionsByIds(qids, cookie, catId, moduleName, limit);
 }
 
 async function fetchFromUserExercises(catId, moduleName, batchNum, cookie, count) {
+    const reqCount = Math.min(50, Math.max(15, Number.parseInt(count, 10) || 20));
     const listResult = await httpRequest({
-        url: `https://tiku.fenbi.com/api/xingce/category-exercises?categoryId=${encodeURIComponent(catId || '1')}&cursor=0&count=${count}`,
+        url: `https://tiku.fenbi.com/api/xingce/category-exercises?categoryId=${encodeURIComponent(catId || '1')}&cursor=0&count=${reqCount}`,
         method: 'GET',
         json: true,
         headers: { ...headers, cookie },
@@ -472,11 +498,11 @@ async function fetchFromUserExercises(catId, moduleName, batchNum, cookie, count
     for (let i = 0; i < matched.length; i++) {
         const picked = matched[(start + i) % matched.length];
         if (!picked || !picked.id) continue;
-        const questions = await loadExerciseQuestions(picked, catId, moduleName, cookie);
+        const questions = await loadExerciseQuestions(picked, catId, moduleName, cookie, reqCount);
         const undone = xingceDoneService.filterUndone(questions);
         if (undone.length === 0) continue;
         return {
-            questions: undone,
+            questions: undone.slice(0, reqCount),
             sheetName: (picked.sheet && picked.sheet.name) || '粉笔真题练习'
         };
     }
@@ -503,7 +529,7 @@ async function fetchFromNewExercise(catId, moduleName, cookie, count) {
         : [];
     if (qids.length === 0) return null;
 
-    const questions = await fetchSolutionsByIds(qids, cookie, catId, moduleName);
+    const questions = await fetchSolutionsByIds(qids, cookie, catId, moduleName, limit);
     if (questions.length === 0) return null;
     return {
         questions,
@@ -511,14 +537,16 @@ async function fetchFromNewExercise(catId, moduleName, cookie, count) {
     };
 }
 
-async function fetchFromOnlineSearch(catId, moduleName, batchNum, cookie) {
+async function fetchFromOnlineSearch(catId, moduleName, batchNum, cookie, count = 15) {
     const meta = inferModuleMeta(catId, moduleName);
-    if (meta.queries.length === 0) return null;
-    const query = meta.queries[batchNum % meta.queries.length];
-    const start = Math.floor(batchNum / meta.queries.length) * 15;
+    const queryList = meta.queries.length > 0 ? meta.queries : (moduleName ? [moduleName] : []);
+    if (queryList.length === 0) return null;
+    const limit = Math.min(30, Math.max(1, Number.parseInt(count, 10) || 15));
+    const query = queryList[batchNum % queryList.length];
+    const start = Math.floor(batchNum / queryList.length) * limit;
 
     const searchRes = await httpRequest({
-        url: `https://tiku.fenbi.com/ipad/search/v2?system=12.4.7&inhouse=0&app=gwy&ua=iPad&av=44&version=6.11.3&kav=22&coursePrefix=xingce&format=json&len=15&q=${encodeURIComponent(query)}&start=${start}`,
+        url: `https://tiku.fenbi.com/ipad/search/v2?system=12.4.7&inhouse=0&app=gwy&ua=iPad&av=44&version=6.11.3&kav=22&coursePrefix=xingce&format=json&len=${limit}&q=${encodeURIComponent(query)}&start=${start}`,
         method: 'GET',
         json: true,
         headers: {
@@ -534,7 +562,7 @@ async function fetchFromOnlineSearch(catId, moduleName, batchNum, cookie) {
     const qids = _.uniq(items.map(it => it && it.questionId).filter(Boolean));
     if (qids.length === 0) return null;
 
-    const questions = await fetchSolutionsByIds(qids, cookie, catId, moduleName);
+    const questions = await fetchSolutionsByIds(qids, cookie, catId, moduleName, limit);
     if (questions.length === 0) return null;
 
     return { questions, query };
@@ -572,7 +600,7 @@ async function getXingceQuestionsWithMeta(params = {}, cookie) {
                     sourceMessage = `已连接粉笔在线题库（来源练习：${fromExercises.sheetName}，共 ${questions.length} 题）。`;
                 } else {
                     // 无历史练习时通过粉笔在线题库检索该模块真题。
-                    const fromSearch = await fetchFromOnlineSearch(catId, moduleName, batchNum, cookie);
+                    const fromSearch = await fetchFromOnlineSearch(catId, moduleName, batchNum, cookie, count);
                     if (fromSearch && fromSearch.questions.length > 0) {
                         questions = fromSearch.questions;
                         sourceMode = 'online';
@@ -995,6 +1023,7 @@ module.exports = {
     getXingceCategories,
     getXingceQuestions,
     getXingceQuestionsWithMeta,
+    normalizeCorrectAnswer,
     getEssayQuestions,
     getEssayQuestionsWithMeta,
     getEssayQuestionById,
