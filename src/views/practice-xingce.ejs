@@ -40,6 +40,11 @@
         .mode-switch { display: flex; background: #f0f0f0; border-radius: 6px; padding: 2px; }
         .mode-btn { padding: 4px 12px; font-size: 13px; border: none; background: transparent; cursor: pointer; border-radius: 4px; color: #666; transition: all 0.2s; }
         .mode-btn.active { background: #fff; color: #1890ff; font-weight: 500; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+        .view-switch { display: flex; background: #eef3ff; border-radius: 6px; padding: 2px; }
+        .view-btn { padding: 4px 12px; font-size: 13px; border: none; background: transparent; cursor: pointer; border-radius: 4px; color: #555; transition: all 0.2s; }
+        .view-btn.active { background: #fff; color: #2f54eb; font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+        .selector-group label { font-size: 12.5px; color: #8c8c8c; }
+        #paperSelect { max-width: 360px; }
 
         .q-meta {
             font-size: 13px; color: #8c8c8c; margin-bottom: 12px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
@@ -156,14 +161,21 @@
     const safeModules = Array.isArray(modules) ? modules : [];
     const safeModuleId = typeof currentModuleId !== 'undefined' ? currentModuleId : 1;
     const safeCount = typeof currentCount !== 'undefined' ? Number(currentCount || 15) : 15;
+    const safeView = typeof view !== 'undefined' && view === 'module' ? 'module' : 'paper';
+    const safeLabels = (typeof labels !== 'undefined' && Array.isArray(labels)) ? labels : [];
+    const safePapers = (typeof papers !== 'undefined' && Array.isArray(papers)) ? papers : [];
+    const safeActiveLabelId = typeof activeLabelId !== 'undefined' ? activeLabelId : '26';
+    const safeActivePaperId = typeof activePaperId !== 'undefined' ? activePaperId : '';
 %>
 <% if (safeSourceMessage) { %>
 <div style="padding: 0 20px;">
     <div class="source-banner <%= safeSourceMode === 'online' ? 'online' : 'fallback' %>">
         <span><%= safeSourceMessage %></span>
         <div style="display:flex;align-items:center;gap:12px;">
-            <button type="button" class="link-btn" onclick="clearDoneHistory()">重置已做题去重记录</button>
-            <% if (safeSourceMode !== 'online') { %>
+            <% if (safeView === 'module') { %>
+                <button type="button" class="link-btn" onclick="clearDoneHistory()">重置已做题去重记录</button>
+            <% } %>
+            <% if (safeSourceMode !== 'online' && safeSourceMode !== 'local_no_cookie') { %>
                 <a href="/setup" style="color: #1890ff; white-space: nowrap; text-decoration: none; font-weight: 500;">检查 Cookie 配置 →</a>
             <% } %>
         </div>
@@ -176,25 +188,53 @@
         <div>
             <div class="header-toolbar">
                 <div class="selector-group">
-                    <select id="moduleSelect" onchange="changeModule()">
-                        <% for (let mod of safeModules) { %>
-                            <% if (mod.children && mod.children.length > 0) { %>
-                                <optgroup label="<%= mod.name %>">
-                                    <option value="<%= mod.id %>" <%= String(safeModuleId) === String(mod.id) ? 'selected' : '' %>><%= mod.name %>（综合）</option>
-                                    <% for (let child of mod.children) { %>
-                                        <option value="<%= child.id %>" <%= String(safeModuleId) === String(child.id) ? 'selected' : '' %>>└ <%= child.name %></option>
-                                    <% } %>
-                                </optgroup>
+                    <div class="view-switch">
+                        <button class="view-btn <%= safeView === 'paper' ? 'active' : '' %>" id="viewPaperBtn" onclick="switchView('paper')">地方卷</button>
+                        <button class="view-btn <%= safeView === 'module' ? 'active' : '' %>" id="viewModuleBtn" onclick="switchView('module')">知识点</button>
+                    </div>
+                    <div id="paperSelectors" style="display: <%= safeView === 'paper' ? 'flex' : 'none' %>; align-items: center; gap: 8px; flex-wrap: wrap;">
+                        <label>考区</label>
+                        <select id="labelSelect" onchange="changeLabel()" title="选择考区">
+                            <% if (safeLabels.length === 0) { %>
+                                <option value="26">四川</option>
                             <% } else { %>
-                                <option value="<%= mod.id %>" <%= String(safeModuleId) === String(mod.id) ? 'selected' : '' %>><%= mod.name %></option>
+                                <% for (let lab of safeLabels) { %>
+                                    <option value="<%= lab.id %>" <%= String(safeActiveLabelId) === String(lab.id) ? 'selected' : '' %>><%= lab.name %><% if (lab.paperCount) { %>（<%= lab.paperCount %>卷）<% } %></option>
+                                <% } %>
                             <% } %>
-                        <% } %>
-                    </select>
-                    <select id="countSelect" onchange="changeModule()" title="每组抽题数量">
-                        <option value="15" <%= safeCount === 15 ? 'selected' : '' %>>15 题/组</option>
-                        <option value="30" <%= safeCount === 30 ? 'selected' : '' %>>30 题/组</option>
-                        <option value="50" <%= safeCount === 50 ? 'selected' : '' %>>50 题/组</option>
-                    </select>
+                        </select>
+                        <label>套卷</label>
+                        <select id="paperSelect" onchange="changePaper()" title="选择真题卷">
+                            <% if (safePapers.length === 0) { %>
+                                <option value="<%= safeActivePaperId %>"><%= safeActivePaperId ? '当前套卷' : '暂无可选套卷' %></option>
+                            <% } else { %>
+                                <% for (let p of safePapers) { %>
+                                    <option value="<%= p.id %>" <%= String(safeActivePaperId) === String(p.id) ? 'selected' : '' %>><%= p.name %></option>
+                                <% } %>
+                            <% } %>
+                        </select>
+                    </div>
+                    <div id="moduleSelectors" style="display: <%= safeView === 'module' ? 'flex' : 'none' %>; align-items: center; gap: 8px; flex-wrap: wrap;">
+                        <select id="moduleSelect" onchange="changeModule()">
+                            <% for (let mod of safeModules) { %>
+                                <% if (mod.children && mod.children.length > 0) { %>
+                                    <optgroup label="<%= mod.name %>">
+                                        <option value="<%= mod.id %>" <%= String(safeModuleId) === String(mod.id) ? 'selected' : '' %>><%= mod.name %>（综合）</option>
+                                        <% for (let child of mod.children) { %>
+                                            <option value="<%= child.id %>" <%= String(safeModuleId) === String(child.id) ? 'selected' : '' %>>└ <%= child.name %></option>
+                                        <% } %>
+                                    </optgroup>
+                                <% } else { %>
+                                    <option value="<%= mod.id %>" <%= String(safeModuleId) === String(mod.id) ? 'selected' : '' %>><%= mod.name %></option>
+                                <% } %>
+                            <% } %>
+                        </select>
+                        <select id="countSelect" onchange="changeModule()" title="每组抽题数量">
+                            <option value="15" <%= safeCount === 15 ? 'selected' : '' %>>15 题/组</option>
+                            <option value="30" <%= safeCount === 30 ? 'selected' : '' %>>30 题/组</option>
+                            <option value="50" <%= safeCount === 50 ? 'selected' : '' %>>50 题/组</option>
+                        </select>
+                    </div>
                 </div>
                 <div class="toolbar-right">
                     <label class="assist-toggle" title="自动标红题干中“不正确/不属于/不能削弱”等选非词">
@@ -314,6 +354,9 @@
     const currentBatch = <%= typeof currentBatch !== 'undefined' ? Number(currentBatch || 0) : 0 %>;
     const currentModuleId = <%- JSON.stringify(safeModuleId) %>;
     const currentCount = <%= safeCount %>;
+    const currentView = <%- JSON.stringify(safeView) %>;
+    const currentLabelId = <%- JSON.stringify(safeActiveLabelId) %>;
+    const currentPaperId = <%- JSON.stringify(safeActivePaperId) %>;
     const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 
     let currentIndex = 0;
@@ -331,7 +374,7 @@
         if (q && q.collected) collectState[q.id] = true;
     });
 
-    const sessionKey = `xc_session_${currentModuleId}_${currentBatch}_${questions.map(q => q.id).slice(0, 5).join('_')}`;
+    const sessionKey = `xc_session_${currentView}_${currentView === 'paper' ? currentPaperId : currentModuleId}_${currentBatch}_${questions.map(q => q.id).slice(0, 5).join('_')}`;
     const elimStore = window.ExamAssist ? ExamAssist.createEliminationStore() : null;
     const qTimer = window.ExamAssist ? ExamAssist.createQuestionTimer({
         badgeEl: document.getElementById('qTimerBadge'),
@@ -468,11 +511,13 @@
     function init() {
         if (questions.length === 0) {
             renderCardGrid();
-            const selectedOpt = document.getElementById('moduleSelect').selectedOptions[0];
-            document.getElementById('qModuleTag').innerText = (selectedOpt && selectedOpt.text) || '行测真题';
+            const selectedOpt = document.getElementById('moduleSelect');
+            document.getElementById('qModuleTag').innerText = (selectedOpt && selectedOpt.selectedOptions && selectedOpt.selectedOptions[0] && selectedOpt.selectedOptions[0].text) || '行测真题';
             document.getElementById('qIndexText').innerText = '共 0 题';
             document.getElementById('qSourceText').innerText = '';
-            document.getElementById('qContent').innerText = '当前分类暂无未做题目，可切换其他分类或点击上方「重置已做题去重记录」。';
+            document.getElementById('qContent').innerText = currentView === 'paper'
+                ? '当前套卷暂未加载到题目，请切换其他套卷或检查 Cookie 配置。'
+                : '当前分类暂无未做题目，可切换其他分类或点击上方「重置已做题去重记录」。';
             document.querySelector('.bottom-bar').style.display = 'none';
             return;
         }
@@ -808,17 +853,48 @@
         document.getElementById('resultModal').style.display = 'none';
     }
 
-    async function restartPractice() {
-        await flushDone();
+    function baseQuery() {
+        if (currentView === 'paper') {
+            const labelEl = document.getElementById('labelSelect');
+            const paperEl = document.getElementById('paperSelect');
+            const labelId = labelEl ? labelEl.value : currentLabelId;
+            const paperId = paperEl ? paperEl.value : currentPaperId;
+            return `view=paper&labelId=${encodeURIComponent(labelId)}&paperId=${encodeURIComponent(paperId)}`;
+        }
         const modId = document.getElementById('moduleSelect').value;
         const cnt = document.getElementById('countSelect').value;
-        window.location.href = `/practice/xingce?moduleId=${encodeURIComponent(modId)}&count=${encodeURIComponent(cnt)}&batch=${currentBatch + 1}`;
+        return `view=module&moduleId=${encodeURIComponent(modId)}&count=${encodeURIComponent(cnt)}`;
+    }
+
+    async function restartPractice() {
+        await flushDone();
+        window.location.href = `/practice/xingce?${baseQuery()}&batch=${currentBatch + 1}`;
     }
 
     function changeModule() {
-        const modId = document.getElementById('moduleSelect').value;
-        const cnt = document.getElementById('countSelect').value;
-        window.location.href = `/practice/xingce?moduleId=${encodeURIComponent(modId)}&count=${encodeURIComponent(cnt)}&batch=0`;
+        window.location.href = `/practice/xingce?${baseQuery()}&batch=0`;
+    }
+
+    function switchView(view) {
+        if (view === currentView) return;
+        if (view === 'paper') {
+            window.location.href = '/practice/xingce?view=paper';
+        } else {
+            const modId = document.getElementById('moduleSelect');
+            window.location.href = `/practice/xingce?view=module&moduleId=${encodeURIComponent(modId ? modId.value : '1')}&batch=0`;
+        }
+    }
+
+    function changeLabel() {
+        const labelId = document.getElementById('labelSelect').value;
+        window.location.href = `/practice/xingce?view=paper&labelId=${encodeURIComponent(labelId)}`;
+    }
+
+    async function changePaper() {
+        await flushDone();
+        const labelId = document.getElementById('labelSelect').value;
+        const paperId = document.getElementById('paperSelect').value;
+        window.location.href = `/practice/xingce?view=paper&labelId=${encodeURIComponent(labelId)}&paperId=${encodeURIComponent(paperId)}`;
     }
 
     // ==================== 解析增强：评论 / 视频 / 笔记 ====================

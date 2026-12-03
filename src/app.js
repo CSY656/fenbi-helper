@@ -321,48 +321,108 @@ router.post('/api/gongzhuan/note/:questionId', async ctx => {
     ctx.body = r;
 });
 
-// 行测刷题页面
+// 行测刷题页面（默认“地方卷·四川整卷”，可切回“知识点专项”）
 router.get('/practice/xingce', async ctx => {
     let cookie = getEffectiveCookie(ctx);
     let modules = await practiceService.getXingceCategories(cookie);
-    let moduleId = ctx.query.moduleId || (modules[0] && modules[0].id) || 1;
-    let moduleName = '';
-    let isChildKeypoint = false;
-    for (const m of modules) {
-        if (String(m.id) === String(moduleId)) {
-            moduleName = m.name;
-            break;
-        }
-        const child = (m.children || []).find(c => String(c.id) === String(moduleId));
-        if (child) {
-            moduleName = `${m.name}-${child.name}`;
-            isChildKeypoint = true;
-            break;
-        }
-    }
-    if (!moduleName && modules[0]) moduleName = modules[0].name;
-
+    let view = ctx.query.view === 'module' ? 'module' : 'paper';
     let batch = Math.max(0, Number.parseInt(ctx.query.batch || '0', 10) || 0);
     let count = Math.min(50, Math.max(5, Number.parseInt(ctx.query.count || '15', 10) || 15));
-    // 选中二级细分考点时直接按考点组卷（batch 至少按 1 走专项组卷接口，避免复用大类综合卷）
-    const effectiveBatch = (isChildKeypoint && cookie && batch === 0) ? 1 : batch;
-    let result = await practiceService.getXingceQuestionsWithMeta({ moduleId, moduleName, batch: effectiveBatch, count }, cookie);
-    let questions = xingceDoneService.filterUndone(result.questions);
-    if (cookie && questions.length > 0) {
-        const collectedIds = await exerciseResult.getCollectsByIds(questions.map(q => q.id), cookie);
-        const collectedSet = new Set((collectedIds || []).map(String));
-        questions = questions.map(q => ({ ...q, collected: collectedSet.has(String(q.id)) }));
-    }
-    await ctx.render('practice-xingce', {
+    let renderObj = {
         modules,
-        currentModuleId: moduleId,
+        view,
         currentBatch: batch,
         currentCount: count,
-        hasCookie: Boolean(cookie),
-        questions,
-        sourceMode: result.sourceMode,
-        sourceMessage: result.sourceMessage
-    });
+        hasCookie: Boolean(cookie)
+    };
+
+    if (view === 'paper') {
+        // 整卷模式：默认四川（labelId=26），按套卷做题，不做已做去重（保持整卷完整）。
+        const labelId = ctx.query.labelId || '26';
+        const paperId = ctx.query.paperId || '';
+        const result = await practiceService.getXingcePaperQuestionsWithMeta({ labelId, paperId }, cookie);
+        let questions = result.questions;
+        if (cookie && questions.length > 0) {
+            const collectedIds = await exerciseResult.getCollectsByIds(questions.map(q => q.id), cookie);
+            const collectedSet = new Set((collectedIds || []).map(String));
+            questions = questions.map(q => ({ ...q, collected: collectedSet.has(String(q.id)) }));
+        }
+        Object.assign(renderObj, {
+            questions,
+            sourceMode: result.sourceMode,
+            sourceMessage: result.sourceMessage,
+            labels: result.labels,
+            papers: result.papers,
+            activeLabelId: result.activeLabelId,
+            activePaperId: result.activePaperId
+        });
+    } else {
+        let moduleId = ctx.query.moduleId || (modules[0] && modules[0].id) || 1;
+        let moduleName = '';
+        let isChildKeypoint = false;
+        for (const m of modules) {
+            if (String(m.id) === String(moduleId)) {
+                moduleName = m.name;
+                break;
+            }
+            const child = (m.children || []).find(c => String(c.id) === String(moduleId));
+            if (child) {
+                moduleName = `${m.name}-${child.name}`;
+                isChildKeypoint = true;
+                break;
+            }
+        }
+        if (!moduleName && modules[0]) moduleName = modules[0].name;
+
+        // 选中二级细分考点时直接按考点组卷（batch 至少按 1 走专项组卷接口，避免复用大类综合卷）
+        const effectiveBatch = (isChildKeypoint && cookie && batch === 0) ? 1 : batch;
+        const result = await practiceService.getXingceQuestionsWithMeta({ moduleId, moduleName, batch: effectiveBatch, count }, cookie);
+        let questions = xingceDoneService.filterUndone(result.questions);
+        if (cookie && questions.length > 0) {
+            const collectedIds = await exerciseResult.getCollectsByIds(questions.map(q => q.id), cookie);
+            const collectedSet = new Set((collectedIds || []).map(String));
+            questions = questions.map(q => ({ ...q, collected: collectedSet.has(String(q.id)) }));
+        }
+        Object.assign(renderObj, {
+            currentModuleId: moduleId,
+            questions,
+            sourceMode: result.sourceMode,
+            sourceMessage: result.sourceMessage
+        });
+    }
+    await ctx.render('practice-xingce', renderObj);
+});
+
+// 行测考区标签（国考/各省，供选卷下拉联动）
+router.get('/api/xingce/labels', async ctx => {
+    const cookie = getEffectiveCookie(ctx);
+    if (!cookie) {
+        ctx.body = { code: 200, labels: [], message: '未配置粉笔 Cookie，无法获取考区列表' };
+        return;
+    }
+    try {
+        ctx.body = { code: 200, labels: await practiceService.fetchXingceLabels(cookie) };
+    } catch (e) {
+        ctx.status = 502;
+        ctx.body = { code: 502, message: `获取行测考区失败：${e.message || e}` };
+    }
+});
+
+// 行测某考区下的真题卷目录
+router.get('/api/xingce/label-papers', async ctx => {
+    const cookie = getEffectiveCookie(ctx);
+    const labelId = ctx.query.labelId;
+    if (!cookie || !labelId) {
+        ctx.status = 400;
+        ctx.body = { code: 400, message: '缺少 labelId 或未配置粉笔 Cookie' };
+        return;
+    }
+    try {
+        ctx.body = { code: 200, papers: await practiceService.fetchXingceLabelPapers(labelId, cookie) };
+    } catch (e) {
+        ctx.status = 502;
+        ctx.body = { code: 502, message: `获取真题卷列表失败：${e.message || e}` };
+    }
 });
 
 // 申论真题答题与 AI 批改页面
