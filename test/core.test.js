@@ -356,6 +356,53 @@ test('行测历史练习复用不会把常识判断误当成判断推理', async
     }
 });
 
+test('行测知识点模式首屏无历史练习时用 type=3 专项组卷，不走已下线的搜索接口', async () => {
+    const httpUtil = require('../src/util/httpUtil');
+    const original = httpUtil.httpRequest;
+    let postedType3 = false;
+    let searchCalled = false;
+    httpUtil.httpRequest = async function (opts) {
+        // 历史练习为空 → 触发首屏兜底
+        if (/category-exercises/.test(opts.url)) return { datas: [] };
+        if (/ipad\/search/.test(opts.url)) { searchCalled = true; return null; }
+        if (/xingce\/exercises/.test(opts.url) && opts.method === 'POST') {
+            assert.ok(/type=3&keypointId=27139/.test(opts.body), '应按 type=3 专项组卷');
+            postedType3 = true;
+            return { key: 'kp-key', sheet: { name: '专项智能练习（判断推理）', questionIds: [8001, 8002] } };
+        }
+        if (/solutions\?ids=/.test(opts.url)) {
+            return opts.url.split('ids=')[1].split(',').map(id => ({
+                id: Number(id),
+                content: '由此可以推出',
+                accessories: [{ options: ['A', 'B', 'C', 'D'] }],
+                correctAnswer: { choice: '1' },
+                solution: '<p>解析</p>'
+            }));
+        }
+        return null;
+    };
+
+    const psPath = require.resolve('../src/service/practiceService');
+    const cachedPs = require.cache[psPath];
+    delete require.cache[psPath];
+    const svc = require('../src/service/practiceService');
+
+    try {
+        const r = await svc.getXingceQuestionsWithMeta({ moduleId: 27139, moduleName: '判断推理', batch: 0 }, 'test-cookie');
+        assert.equal(r.sourceMode, 'online', '应在线拉题成功而非降级本地');
+        assert.ok(r.sourceMessage.includes('专项组卷'), '提示应显示专项组卷');
+        assert.ok(!r.sourceMessage.includes('拉取失败'), '不应出现拉取失败提示');
+        assert.deepEqual(r.questions.map(q => q.id), [8001, 8002]);
+        assert.equal(r.questions[0].correctAnswer.choice, 1);
+        assert.equal(postedType3, true, '应调用 type=3 组卷接口');
+        assert.equal(searchCalled, false, '不应再调用已下线的 ipad/search 接口');
+    } finally {
+        httpUtil.httpRequest = original;
+        delete require.cache[psPath];
+        require.cache[psPath] = cachedPs;
+    }
+});
+
 test('行测首屏复用历史练习时跳过已做完的练习', async () => {
     const httpUtil = require('../src/util/httpUtil');
     const xingceDoneService = require('../src/service/xingceDoneService');
@@ -747,6 +794,19 @@ test('sanitizeRichHtml 剥离脚本/内联事件/危险协议并保留正常排�
     assert.equal(clean.includes('<img src="https://img.test/a.png">'), true);
 });
 
+test('sanitizeRichHtml 把协议相对图片URL补成 https，避免本地http页裂图', () => {
+    const { sanitizeRichHtml } = require('../src/util/htmlSanitizer');
+    const raw = '<p><img width="151px" src="//fb.fbstatic.cn/api/tarzan/images/a.png?width=700" /></p>'
+        + '<img src="//fb.fenbike.cn/api/tarzan/images/b.png?width=700" />';
+    const clean = sanitizeRichHtml(raw);
+    assert.equal(clean.includes('src="https://fb.fbstatic.cn/api/tarzan/images/a.png?width=700"'), true);
+    assert.equal(clean.includes('src="https://fb.fenbike.cn/api/tarzan/images/b.png?width=700"'), true);
+    assert.equal(clean.includes('src="//'), false, '不应残留协议相对URL');
+    // 已是绝对 https / http 的不被改写
+    assert.equal(sanitizeRichHtml('<img src="https://x.test/a.png">'), '<img src="https://x.test/a.png">');
+    assert.equal(sanitizeRichHtml('<img src="http://x.test/a.png">'), '<img src="http://x.test/a.png">');
+});
+
 test('validateBaseUrl 拦截非法协议与云元数据地址 SSRF', () => {
     const aiSvc = require('../src/service/aiScoreService');
     assert.equal(aiSvc.validateBaseUrl('https://api.deepseek.com/'), 'https://api.deepseek.com');
@@ -913,4 +973,119 @@ test('行测支持多选答案归一化、清空已做去重，且新改版视�
     assert.equal(calcHtml.includes('eval('), false, '速算工具不应再包含 eval');
     assert.ok(calcHtml.includes('百化分互转'));
     assert.ok(calcHtml.includes('三位截位直除'));
+});
+
+// ==================== 行测地方卷（默认四川，按整卷刷） ====================
+
+test('行测考区默认四川置顶，且无 Cookie 时返回空卷不假数据', async () => {
+    const r = await practiceService.getXingcePaperQuestionsWithMeta({}, '');
+    assert.equal(r.sourceMode, 'local_no_cookie');
+    assert.deepEqual(r.questions, []);
+    assert.deepEqual(r.labels, []);
+    assert.deepEqual(r.papers, []);
+    assert.equal(r.activeLabelId, '26');
+});
+
+test('行测地方卷：默认四川整卷全链路（标签→目录→组卷→整卷→答案）', async () => {
+    const httpUtil = require('../src/util/httpUtil');
+    const original = httpUtil.httpRequest;
+    // 素材：两套四川卷，第 1 套含 2 题（其中 1 题带材料），答案从 solutions 取
+    const SC_PAPERS = [
+        { id: '8399760', name: '2026年四川省考《行测》试题', date: '2025-12-07' },
+        { id: '7623632', name: '2025年四川省考《行测》试题', date: '2024-12-08' }
+    ];
+    httpUtil.httpRequest = async function (opts) {
+        if (/xingce\/subLabels/.test(opts.url)) {
+            return [
+                { id: 1, name: '国考', labelMeta: { paperCount: 39 } },
+                { id: 26, name: '四川', labelMeta: { paperCount: 32 } }
+            ];
+        }
+        if (/xingce\/papers\/v2/.test(opts.url)) {
+            return { list: SC_PAPERS, pageInfo: { totalPage: 1 } };
+        }
+        if (/xingce\/exercises\?/.test(opts.url) && opts.method === 'POST') {
+            assert.ok(/type=1&paperId=8399760/.test(opts.body), '应按 type=1 真题卷创建练习');
+            return { key: 'sc-key-1' };
+        }
+        if (/getExercise\?/.test(opts.url)) {
+            return { name: SC_PAPERS[0].name, staticUrl: { urls: ['https://static.test/xingce'] } };
+        }
+        if (/static\.test\/xingce/.test(opts.url)) {
+            return {
+                questions: [
+                    { id: 90001, content: '<p>下列不属于人民代表大会制度理论创新的是：</p>', accessories: [{ options: ['A1', 'B1', 'C1', 'D1'] }], materialKeys: ['m1'] },
+                    { id: 90002, content: '<p>根据资料，下列说法正确的是：</p>', accessories: [{ options: ['A2', 'B2', 'C2', 'D2'] }], materialKeys: [] }
+                ],
+                materials: [{ globalId: 'm1', content: '<p>给定资料一</p>' }]
+            };
+        }
+        if (/xingce\/solutions\?/.test(opts.url)) {
+            return opts.url.split('ids=')[1].split(',').map(id => ({
+                id: Number(id),
+                correctAnswer: { choice: id === '90001' ? '1' : '2' },
+                solution: '<p>官方解析</p>',
+                difficulty: 4,
+                source: '2026四川省考',
+                keypoints: ['政治理论'],
+                tags: ['选非题']
+            }));
+        }
+        return null;
+    };
+
+    const psPath = require.resolve('../src/service/practiceService');
+    const cachedPs = require.cache[psPath];
+    delete require.cache[psPath];
+    const svc = require('../src/service/practiceService');
+
+    try {
+        const r = await svc.getXingcePaperQuestionsWithMeta({}, 'test-cookie');
+        assert.equal(r.sourceMode, 'online');
+        assert.equal(r.activeLabelId, '26');
+        assert.equal(r.activePaperId, '8399760');
+        assert.deepEqual(r.labels.map(l => String(l.id)), ['26', '1'], '四川应置顶');
+        assert.equal(r.papers.length, 2);
+        assert.ok(r.sourceMessage.includes('四川'));
+        assert.equal(r.questions.length, 2);
+        assert.equal(r.questions[0].correctAnswer.choice, 1, '答案 choice 字符串应归一化为数字');
+        assert.equal(r.questions[1].correctAnswer.choice, 2);
+        assert.ok(r.questions[0].material && r.questions[0].material.includes('给定资料一'), '材料应随题带到前端');
+        assert.equal(r.questions[1].material, null, '无材料题应为 null');
+        assert.equal(r.questions[0].source, SC_PAPERS[0].name, '来源应标注套卷名');
+        assert.ok(r.questions[0].solution.includes('官方解析'));
+        assert.deepEqual(r.questions[0].keypoints, [{ name: '政治理论' }]);
+    } finally {
+        httpUtil.httpRequest = original;
+        delete require.cache[psPath];
+        require.cache[psPath] = cachedPs;
+    }
+});
+
+test('practice-xingce.ejs 地方卷视图渲染考区/套卷下拉且默认高亮四川', async () => {
+    const html = await ejs.renderFile(path.join(__dirname, '../src/views/practice-xingce.ejs'), {
+        modules: [{ id: 1, name: '言语理解与表达' }],
+        view: 'paper',
+        questions: [],
+        sourceMode: 'online',
+        sourceMessage: '已连接粉笔在线题库（四川 · 2026年四川省考《行测》，共 2 题）。',
+        labels: [
+            { id: 26, name: '四川', paperCount: 32 },
+            { id: 1, name: '国考', paperCount: 39 }
+        ],
+        papers: [
+            { id: '8399760', name: '2026年四川省考《行测》试题' }
+        ],
+        activeLabelId: '26',
+        activePaperId: '8399760'
+    });
+    assert.ok(html.includes('view=paper'), '应包含地方卷视图切换');
+    assert.ok(html.includes('id="labelSelect"'), '应包含考区下拉');
+    assert.ok(html.includes('id="paperSelect"'), '应包含套卷下拉');
+    assert.ok(html.includes('四川（32卷）'), '应展示四川考区');
+    assert.ok(html.includes('2026年四川省考《行测》试题'), '应展示套卷名称');
+    assert.ok(html.includes('/api/xingce/label-papers') || html.includes('changePaper()'), '应支持套卷切换');
+    assert.ok(html.includes("const currentView = \"paper\""), '前端应识别当前为整卷视图');
+    // 整卷模式源提示条不展示“重置去重记录”按钮（仅模块视图展示）
+    assert.equal(html.includes('onclick="clearDoneHistory()">重置已做题去重记录'), false);
 });

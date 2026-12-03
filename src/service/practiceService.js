@@ -537,37 +537,6 @@ async function fetchFromNewExercise(catId, moduleName, cookie, count) {
     };
 }
 
-async function fetchFromOnlineSearch(catId, moduleName, batchNum, cookie, count = 15) {
-    const meta = inferModuleMeta(catId, moduleName);
-    const queryList = meta.queries.length > 0 ? meta.queries : (moduleName ? [moduleName] : []);
-    if (queryList.length === 0) return null;
-    const limit = Math.min(30, Math.max(1, Number.parseInt(count, 10) || 15));
-    const query = queryList[batchNum % queryList.length];
-    const start = Math.floor(batchNum / queryList.length) * limit;
-
-    const searchRes = await httpRequest({
-        url: `https://tiku.fenbi.com/ipad/search/v2?system=12.4.7&inhouse=0&app=gwy&ua=iPad&av=44&version=6.11.3&kav=22&coursePrefix=xingce&format=json&len=${limit}&q=${encodeURIComponent(query)}&start=${start}`,
-        method: 'GET',
-        json: true,
-        headers: {
-            ...headers,
-            'User-Agent': 'XC/6.11.3 (iPad; iOS 12.4.7; Scale/2.00)',
-            'Accept': '*/*',
-            cookie
-        },
-        timeout: 6000
-    });
-
-    const items = _.get(searchRes, 'data.items', []);
-    const qids = _.uniq(items.map(it => it && it.questionId).filter(Boolean));
-    if (qids.length === 0) return null;
-
-    const questions = await fetchSolutionsByIds(qids, cookie, catId, moduleName, limit);
-    if (questions.length === 0) return null;
-
-    return { questions, query };
-}
-
 /**
  * 获取行测做题题目（含题库来源状态与提示信息）
  */
@@ -599,12 +568,12 @@ async function getXingceQuestionsWithMeta(params = {}, cookie) {
                     sourceMode = 'online';
                     sourceMessage = `已连接粉笔在线题库（来源练习：${fromExercises.sheetName}，共 ${questions.length} 题）。`;
                 } else {
-                    // 无历史练习时通过粉笔在线题库检索该模块真题。
-                    const fromSearch = await fetchFromOnlineSearch(catId, moduleName, batchNum, cookie, count);
-                    if (fromSearch && fromSearch.questions.length > 0) {
-                        questions = fromSearch.questions;
+                    // 无历史练习时按知识点专项组卷（ipad/search 接口已下线 404，改用 type=3）。
+                    const fromNewExercise = await fetchFromNewExercise(catId, moduleName, cookie, count);
+                    if (fromNewExercise && fromNewExercise.questions.length > 0) {
+                        questions = fromNewExercise.questions;
                         sourceMode = 'online';
-                        sourceMessage = `已连接粉笔在线题库（按「${moduleName || inferModuleMeta(catId, moduleName).match}」真题检索组卷，共 ${questions.length} 题）。`;
+                        sourceMessage = `已连接粉笔在线题库（按「${moduleName || inferModuleMeta(catId, moduleName).match}」专项组卷，共 ${questions.length} 题）。`;
                     }
                 }
             }
@@ -651,6 +620,218 @@ async function getXingceQuestionsWithMeta(params = {}, cookie) {
 async function getXingceQuestions(params = {}, cookie) {
     const res = await getXingceQuestionsWithMeta(params, cookie);
     return res.questions;
+}
+
+// ======================== 粉笔在线行测真题卷（地方卷，默认四川） ========================
+// 接口链路（已实测验证）：xingce/subLabels（考区标签）→ papers/v2?labelId（套卷目录）
+// → POST exercises(type=1,paperId) 创建练习 → combine/exercise/getExercise 取 staticUrl
+// → static 整卷（题干/选项/材料）→ api/xingce/solutions?ids= 取答案与解析。
+const XINGCE_WEB_QUERY = 'app=web&kav=121&av=121&hav=121&version=3.0.0.0';
+const DEFAULT_XINGCE_LABEL_ID = 26; // 四川
+const XINGCE_PAPER_CACHE_TTL = 10 * 60 * 1000;
+
+const xingcePaperCache = {
+    labels: null,           // 考区标签
+    labelsAt: 0,
+    labelPapers: new Map(), // labelId -> { papers, at }
+    papersByKey: new Map(), // paperId -> { questions, at }
+    paperById: new Map()    // paperId -> 目录条目
+};
+
+/**
+ * 行测考区标签（国考/各省，实测 38 个），四川置顶便于默认刷题。
+ */
+async function fetchXingceLabels(cookie) {
+    const now = Date.now();
+    if (xingcePaperCache.labels && now - xingcePaperCache.labelsAt < XINGCE_PAPER_CACHE_TTL) {
+        return xingcePaperCache.labels;
+    }
+    const res = await httpRequest({
+        url: `https://tiku.fenbi.com/api/xingce/subLabels?${XINGCE_WEB_QUERY}`,
+        method: 'GET',
+        json: true,
+        headers: { ...headers, cookie },
+        timeout: 8000
+    });
+    const labels = (Array.isArray(res) ? res : [])
+        .filter(l => l && l.id)
+        .map(l => ({
+            id: l.id,
+            name: l.name,
+            paperCount: (l.labelMeta && l.labelMeta.paperCount) || l.paperCount || 0
+        }));
+    labels.sort((a, b) => {
+        if (String(a.id) === String(DEFAULT_XINGCE_LABEL_ID)) return -1;
+        if (String(b.id) === String(DEFAULT_XINGCE_LABEL_ID)) return 1;
+        return (b.paperCount || 0) - (a.paperCount || 0);
+    });
+    xingcePaperCache.labels = labels;
+    xingcePaperCache.labelsAt = now;
+    return labels;
+}
+
+/**
+ * 某考区下的行测真题卷目录（分页拉齐）。
+ */
+async function fetchXingceLabelPapers(labelId, cookie) {
+    const key = String(labelId);
+    const cached = xingcePaperCache.labelPapers.get(key);
+    if (cached && Date.now() - cached.at < XINGCE_PAPER_CACHE_TTL) {
+        return cached.papers;
+    }
+    const first = await httpRequest({
+        url: `https://tiku.fenbi.com/api/xingce/papers/v2?toPage=0&pageSize=50&labelId=${encodeURIComponent(labelId)}&${XINGCE_WEB_QUERY}`,
+        method: 'GET',
+        json: true,
+        headers: { ...headers, cookie },
+        timeout: 8000
+    });
+    let list = Array.isArray(first && first.list) ? first.list : [];
+    const totalPage = Math.min(20, Number(first && first.pageInfo && first.pageInfo.totalPage) || 1);
+    if (totalPage > 1) {
+        const rest = await Promise.all(
+            Array.from({ length: totalPage - 1 }, (_, i) => httpRequest({
+                url: `https://tiku.fenbi.com/api/xingce/papers/v2?toPage=${i + 1}&pageSize=50&labelId=${encodeURIComponent(labelId)}&${XINGCE_WEB_QUERY}`,
+                method: 'GET',
+                json: true,
+                headers: { ...headers, cookie },
+                timeout: 8000
+            }).catch(() => null))
+        );
+        rest.forEach(r => { if (r && Array.isArray(r.list)) list = list.concat(r.list); });
+    }
+    list = list.filter(p => p && p.id)
+        .map(p => ({ id: p.id, name: p.name, date: p.date || '' }));
+    xingcePaperCache.labelPapers.set(key, { papers: list, at: Date.now() });
+    list.forEach(p => xingcePaperCache.paperById.set(String(p.id), p));
+    return list;
+}
+
+/**
+ * 拉取一套完整行测卷（题干/选项/材料 + 答案/解析），转为工作台题目格式。
+ */
+async function fetchXingcePaperQuestions(paper, cookie) {
+    const cacheKey = String(paper.id);
+    const cached = xingcePaperCache.papersByKey.get(cacheKey);
+    if (cached && Date.now() - cached.at < XINGCE_PAPER_CACHE_TTL) {
+        return cached.questions;
+    }
+
+    const created = await httpRequest({
+        url: `https://tiku.fenbi.com/api/xingce/exercises?${XINGCE_WEB_QUERY}`,
+        method: 'POST',
+        body: `type=1&paperId=${encodeURIComponent(paper.id)}&exerciseTimeMode=2`,
+        json: true,
+        headers: { ...headers, 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8', cookie },
+        timeout: 10000
+    });
+    const combineKey = created && created.key;
+    if (!combineKey) return [];
+
+    const ex = await httpRequest({
+        url: `https://tiku.fenbi.com/combine/exercise/getExercise?format=html&key=${combineKey}&routecs=xingce&${XINGCE_WEB_QUERY}`,
+        method: 'GET',
+        json: true,
+        headers: { ...headers, cookie },
+        timeout: 8000
+    });
+    const exData = ex && (ex.data || ex);
+    const staticUrl = exData && exData.staticUrl && exData.staticUrl.urls && exData.staticUrl.urls[0];
+    if (!staticUrl) return [];
+
+    const full = await httpRequest({
+        url: `${staticUrl}&routecs=xingce&type=1&${XINGCE_WEB_QUERY}`,
+        method: 'GET',
+        json: true,
+        headers: { ...headers, cookie },
+        timeout: 15000
+    });
+    const rawQuestions = Array.isArray(full && full.questions) ? full.questions : [];
+    const rawMaterials = Array.isArray(full && full.materials) ? full.materials : [];
+    if (rawQuestions.length === 0) return [];
+
+    const materialByGlobalId = new Map(rawMaterials.map(m => [m.globalId, m.content || '']));
+
+    // 答案与解析不在题里，需按题目 ID 从 solutions 取；分批避免 URL 过长。
+    const qids = rawQuestions.map(q => q.id).filter(Boolean);
+    const chunks = [];
+    for (let i = 0; i < qids.length; i += 30) chunks.push(qids.slice(i, i + 30));
+    const solResults = await Promise.all(chunks.map(chunk => httpRequest({
+        url: `https://tiku.fenbi.com/api/xingce/solutions?ids=${chunk.join(',')}`,
+        method: 'GET',
+        json: true,
+        headers: { ...headers, cookie },
+        timeout: 10000
+    }).catch(() => [])));
+    const solutionById = new Map(_.flatten(solResults.filter(Array.isArray)).filter(Boolean).map(s => [s.id, s]));
+
+    const paperName = (exData && exData.name) || paper.name || '粉笔真题卷';
+    const questions = rawQuestions.map((q, idx) => {
+        const sol = solutionById.get(q.id) || {};
+        const keys = q.materialKeys || [];
+        const materialText = keys.map(k => materialByGlobalId.get(k)).filter(Boolean).join('\n') || null;
+        const merged = {
+            ...sol,
+            id: q.id,
+            content: sol.content || q.content,
+            accessories: (sol.accessories && sol.accessories.length) ? sol.accessories : q.accessories,
+            material: materialText || sol.material || null,
+            source: paperName
+        };
+        return normalizeOnlineQuestion(merged, idx, 0, paperName);
+    }).filter(Boolean).map((q, idx) => ({ ...q, idx: idx + 1 }));
+
+    if (questions.length === 0) return [];
+    xingcePaperCache.papersByKey.set(cacheKey, { questions, at: Date.now() });
+    return questions;
+}
+
+/**
+ * 行测在线套卷高分入口：默认四川整卷，支持切换考区与套卷。
+ */
+async function getXingcePaperQuestionsWithMeta(params = {}, cookie) {
+    const labelId = params.labelId || DEFAULT_XINGCE_LABEL_ID;
+    const paperId = params.paperId || '';
+    const result = {
+        questions: [],
+        sourceMode: 'local_no_cookie',
+        sourceMessage: '当前未检测到粉笔登录 Cookie，无法加载在线真题卷，请前往配置中心导入。',
+        labels: [],
+        papers: [],
+        activeLabelId: String(labelId),
+        activePaperId: ''
+    };
+    if (!cookie) return result;
+
+    try {
+        result.labels = await fetchXingceLabels(cookie);
+        result.papers = await fetchXingceLabelPapers(labelId, cookie);
+        const paper = paperId
+            ? (result.papers.find(p => String(p.id) === String(paperId)) || xingcePaperCache.paperById.get(String(paperId)) || { id: paperId, name: '' })
+            : result.papers[0];
+        if (!paper) {
+            const labelName = (result.labels.find(l => String(l.id) === String(labelId)) || {}).name || '所选考区';
+            result.sourceMode = 'online_empty';
+            result.sourceMessage = `${labelName}考区下暂无在线真题卷，请切换其他考区。`;
+            return result;
+        }
+        const questions = await fetchXingcePaperQuestions(paper, cookie);
+        if (questions.length === 0) {
+            result.sourceMode = 'online_empty';
+            result.sourceMessage = '粉笔接口暂未返回该套卷题目，请更换套卷或稍后重试。';
+            return result;
+        }
+        const labelName = (result.labels.find(l => String(l.id) === String(labelId)) || {}).name || '所选考区';
+        result.questions = questions;
+        result.activeLabelId = String(labelId);
+        result.activePaperId = String(paper.id);
+        result.sourceMode = 'online';
+        result.sourceMessage = `已连接粉笔在线题库（${labelName} · ${paper.name || '所选套卷'}，共 ${questions.length} 题）。`;
+    } catch (e) {
+        result.sourceMode = 'online_error';
+        result.sourceMessage = `粉笔在线题库拉取失败：${e.message || e}`;
+    }
+    return result;
 }
 
 /**
@@ -1023,6 +1204,9 @@ module.exports = {
     getXingceCategories,
     getXingceQuestions,
     getXingceQuestionsWithMeta,
+    getXingcePaperQuestionsWithMeta,
+    fetchXingceLabels,
+    fetchXingceLabelPapers,
     normalizeCorrectAnswer,
     getEssayQuestions,
     getEssayQuestionsWithMeta,
